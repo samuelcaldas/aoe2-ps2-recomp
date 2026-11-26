@@ -129,6 +129,29 @@ Applications own cores 0-2 (core 3 is the system's). The runtime pins its thread
 
 On Switch the raster participant count defaults to 2 (`PS2X_GS_THREADS` overrides). The EE itself cannot be split across cores.
 
+### 3.y Runtime settings (`runtime.ini`)
+
+The guest cannot read host environment variables (the NRO runs inside Ryujinx or on hardware), so runtime knobs on Switch come from `runtime.ini` on the SD card, next to the ELF, with the `map_view.ini` format (`KEY=VALUE`, `#` comments). The environment still wins when set, so desktop runs are unchanged. The file is loaded once at ELF setup; malformed or repeated lines abort startup and name the line in the log. Each knob logs `[aoe2-switch] setting KEY source=env|file|unset value=…` the first time it is read.
+
+| Key | Effect | Default |
+|---|---|---|
+| `AOE2_LOG_FPS` | once-per-second `FPS host=… guest_vblank=… guest_flips=…` line (any value enables) | off |
+| `PS2X_PERF_LOG` | periodic audio/perf report (any value enables) | off |
+| `PS2X_GS_ASYNC` | `0` draws on the game thread instead of the GS thread | on |
+| `PS2X_GS_STATS` | GS time breakdown every 5 s (any value enables) | off |
+| `PS2X_GS_THREADS` | rasterizer participants, 1–16 | 2 on Switch |
+| `AOE2_GAME_CORE` / `AOE2_PRESENT_CORE` / `AOE2_GS_CORE` / `AOE2_RASTER_CORE` | core for the EE, presentation, GS queue and raster workers (0–2) | 1 / 0 / 2 / 0 |
+
+Example `runtime.ini`:
+
+```
+# A/B the GS queue placement and log FPS
+AOE2_LOG_FPS=1
+AOE2_GS_CORE=2
+```
+
+`tools/validate_switch.py --runtime-setting KEY=VALUE` (repeatable) writes this file for a run.
+
 ## 4. Architectural Roadmap to Switch Release
 
 1. **Phase 1: Headless Validation in CI (Complete)**

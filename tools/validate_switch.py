@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -154,6 +155,18 @@ def ryujinx_config_setup(config_dir: str, width: int = 1280, height: int = 760) 
     ]
 
 
+RUNTIME_SETTING_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*=[A-Za-z0-9_.:-]*$")
+
+
+def runtime_settings_commands(settings: tuple, sdcard_dir: str) -> list[str]:
+    """Write runtime.ini next to the ELF on the SD card (the guest cannot read host environment variables)."""
+    path = f"{sdcard_dir}/runtime.ini"
+    if not settings:
+        return [f"rm -f {path}"]
+    lines = "\\n".join(settings)
+    return [f"printf '%b\\n' '{lines}' > {path}"]
+
+
 class PreflightError(RuntimeError):
     """Raised when a prerequisite for the Switch validation is missing."""
 
@@ -165,6 +178,7 @@ def emulator_script(
     mode: str = "gs",
     scenario: str = "smoke",
     build_type: str = "release",
+    runtime_settings: tuple = (),
 ) -> str:
     """Shell script run inside the container; writes raw evidence for the host to judge."""
     evidence = f"{CONTAINER_ROOT}/{EVIDENCE_DIR}"
@@ -185,6 +199,7 @@ def emulator_script(
                 *persistent_sdcard_setup(config_dir),
                 f"sdcard_dir={config_dir}/sdcard/switch/aoe2",
                 f"echo 'mode={ini_mode}' > {sdcard_dir}/map_view.ini",
+                *runtime_settings_commands(runtime_settings, sdcard_dir),
                 f"export AOE2_MAP_VIEW={ini_mode}",
                 f"Xvfb {DISPLAY} -screen 0 1280x760x24 > /dev/null 2>&1 &",
                 "XVFB_PID=$!",
@@ -264,6 +279,7 @@ def container_command(
     mode: str = "gs",
     scenario: str = "smoke",
     build_type: str = "release",
+    runtime_settings: tuple = (),
 ) -> list:
     return [
         "docker",
@@ -292,7 +308,14 @@ def container_command(
         IMAGE,
         "bash",
         "-c",
-        emulator_script(run_seconds, nro=nro, mode=mode, scenario=scenario, build_type=build_type),
+        emulator_script(
+            run_seconds,
+            nro=nro,
+            mode=mode,
+            scenario=scenario,
+            build_type=build_type,
+            runtime_settings=runtime_settings,
+        ),
     ]
 
 
@@ -357,6 +380,13 @@ def main(argv: list | None = None) -> int:
         help="host port for noVNC web view (default: 6080)",
     )
     parser.add_argument(
+        "--runtime-setting",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="runtime knob written to runtime.ini on the SD card (repeatable), e.g. AOE2_LOG_FPS=1",
+    )
+    parser.add_argument(
         "--keys",
         type=Path,
         default=REPO_ROOT / PROD_KEYS_DEFAULT,
@@ -378,6 +408,9 @@ def main(argv: list | None = None) -> int:
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if args.scenario in REMOVED_SCENARIOS:
         parser.error(f"scenario {args.scenario!r} was removed; {REMOVED_SCENARIOS[args.scenario]}")
+    for setting in args.runtime_setting:
+        if not RUNTIME_SETTING_PATTERN.match(setting):
+            parser.error(f"--runtime-setting must be KEY=VALUE with [A-Za-z0-9_.:-] values, got {setting!r}")
     if args.nro is None:
         args.nro = Path(RELEASE_NRO_PATH if args.build_type == "release" else NRO_PATH)
 
@@ -411,6 +444,7 @@ def main(argv: list | None = None) -> int:
         mode=args.mode,
         scenario=args.scenario,
         build_type=args.build_type,
+        runtime_settings=tuple(args.runtime_setting),
     )
     print("+ " + shlex.join(cmd[:10]) + " ...", flush=True)
     print(
