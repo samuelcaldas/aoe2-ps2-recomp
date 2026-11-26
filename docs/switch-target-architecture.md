@@ -116,6 +116,19 @@ The target is GS-independent presentation for all screens. The current Switch pr
 
 ---
 
+### 3.x Thread/core layout
+
+Applications own cores 0-2 (core 3 is the system's). The runtime pins its threads (`ThreadAffinity.h` in the PS2Recomp fork) and logs `[aoe2-switch] <thread> core=N rc=0x..`:
+
+| Thread | Default core | Override |
+|---|---|---|
+| Presentation / applet loop | 0 | `AOE2_PRESENT_CORE` |
+| EE game thread | 1 (exclusive) | `AOE2_GAME_CORE` |
+| GS queue (raster participant 0) | 2 | `AOE2_GS_CORE` |
+| GS raster workers (`GSRaster<N>`) | 0 | `AOE2_RASTER_CORE` |
+
+On Switch the raster participant count defaults to 2 (`PS2X_GS_THREADS` overrides). The EE itself cannot be split across cores.
+
 ## 4. Architectural Roadmap to Switch Release
 
 1. **Phase 1: Headless Validation in CI (Complete)**
