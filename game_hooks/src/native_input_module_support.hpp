@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/log_sink.h"
 
 #include <aoe2/game_hooks/kcet_hook_config.hpp>
 #include <aoe2/game_hooks/native_module_switches.hpp>
@@ -40,7 +41,7 @@ inline KcetHookConfig ReadKcetHooks(const char* module) {
 #if defined(__SWITCH__)
     {
         std::string msg = std::string("[native_input] ReadKcetHooks path: ") + path.string() + "\n";
-        svcOutputDebugString(msg.c_str(), msg.length());
+        LogSink::DebugOut(msg.c_str(), msg.length());
     }
 #endif
     std::ifstream file(path);
@@ -62,11 +63,11 @@ void ValidateModule(PS2Runtime& runtime, const char* module,
                     const std::array<FunctionEntry, EntryCount>& entries,
                     const std::array<DeviceRole, RoleCount>& roles) {
 #if defined(__SWITCH__)
-    svcOutputDebugString("[native_input] ValidateModule: ReadKcetHooks ENTER\n", 53);
+    LogSink::DebugOut("[native_input] ValidateModule: ReadKcetHooks ENTER\n", 53);
 #endif
     const auto hooks = ReadKcetHooks(module);
 #if defined(__SWITCH__)
-    svcOutputDebugString("[native_input] ValidateModule: ReadKcetHooks SUCCESS\n", 55);
+    LogSink::DebugOut("[native_input] ValidateModule: ReadKcetHooks SUCCESS\n", 55);
 #endif
     std::set<uint32_t> device_addresses;
     for (const DeviceRole& role : roles) {
@@ -79,19 +80,19 @@ void ValidateModule(PS2Runtime& runtime, const char* module,
             throw std::runtime_error(std::string("Native kt_") + module + " device hook has no recompiled function: " + role.name);
     }
 #if defined(__SWITCH__)
-    svcOutputDebugString("[native_input] ValidateModule: roles validated\n", 49);
+    LogSink::DebugOut("[native_input] ValidateModule: roles validated\n", 49);
 #endif
     for (const FunctionEntry& entry : entries) {
         if (!runtime.hasFunction(entry.address) && !IsValidPaddingEntry(module, entry.address)) {
 #if defined(__SWITCH__)
             std::string err = std::string("[native_input] missing recompiled function: ") + entry.name + "\n";
-            svcOutputDebugString(err.c_str(), err.length());
+            LogSink::DebugOut(err.c_str(), err.length());
 #endif
             throw std::runtime_error(std::string("Native kt_") + module + " cannot install: missing recompiled function " + entry.name);
         }
     }
 #if defined(__SWITCH__)
-    svcOutputDebugString("[native_input] ValidateModule: entries validated\n", 51);
+    LogSink::DebugOut("[native_input] ValidateModule: entries validated\n", 51);
 #endif
 }
 

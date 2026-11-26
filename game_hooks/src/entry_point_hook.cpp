@@ -1,3 +1,4 @@
+#include "runtime/log_sink.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -12,7 +13,7 @@ namespace {
 
 void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook ENTER (fast-forward entry_0x100008)\n", 61);
+    LogSink::DebugOut("[aoe2-switch] EntryHook ENTER (fast-forward entry_0x100008)\n", 61);
 #endif
 
     // Fast zero BSS: 0x4E2FE0 to 0x17953A0
@@ -20,13 +21,13 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     const uint32_t bss_end = 0x17953A0 & PS2_RAM_MASK;
     if (bss_end > bss_start) {
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] EntryHook: zeroing BSS\n", 37);
+        LogSink::DebugOut("[aoe2-switch] EntryHook: zeroing BSS\n", 37);
 #endif
         std::memset(rdram + bss_start, 0, bss_end - bss_start);
     }
 
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook: SetupThread syscall 0x3C\n", 50);
+    LogSink::DebugOut("[aoe2-switch] EntryHook: SetupThread syscall 0x3C\n", 50);
 #endif
     // Setup registers for SetupThread (syscall 0x3C)
     // a0: gp = 0x4EA7C0, a1: sp = 0x1FE0000, a2: 0x20000, a3: 0x4E3C40, t0: 0x1000C0
@@ -41,7 +42,7 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     runtime->handleSyscall(rdram, ctx, 0x3Cu);
 
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook: SetupHeap syscall 0x3D\n", 48);
+    LogSink::DebugOut("[aoe2-switch] EntryHook: SetupHeap syscall 0x3D\n", 48);
 #endif
     SET_GPR_U64(ctx, 29, GPR_U64(ctx, 2)); // move $sp, $v0
     // Setup registers for SetupHeap (syscall 0x3D)
@@ -52,13 +53,13 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     runtime->handleSyscall(rdram, ctx, 0x3Du);
 
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook: dispatching func_10CB58\n", 49);
+    LogSink::DebugOut("[aoe2-switch] EntryHook: dispatching func_10CB58\n", 49);
 #endif
     // 1. Run func_10CB58 directly
     auto fn_10CB58 = runtime->lookupFunction(0x10CB58u);
     if (fn_10CB58) {
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] EntryHook: executing func_10CB58 synchronously\n", 62);
+        LogSink::DebugOut("[aoe2-switch] EntryHook: executing func_10CB58 synchronously\n", 62);
 #endif
         ctx->pc = 0x10CB58u;
         SET_GPR_U32(ctx, 31, 0x10008Cu);
@@ -66,7 +67,7 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
 #if defined(__SWITCH__)
         char ehbuf[128];
         snprintf(ehbuf, sizeof(ehbuf), "[aoe2-switch] EntryHook: func_10CB58 returned, next pc=0x%x\n", (unsigned)ctx->pc);
-        svcOutputDebugString(ehbuf, strlen(ehbuf));
+        LogSink::DebugOut(ehbuf, strlen(ehbuf));
 #endif
     }
 
@@ -74,7 +75,7 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     auto fn_104FA0 = runtime->lookupFunction(0x104FA0u);
     if (fn_104FA0) {
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] EntryHook: executing func_104FA0 (InitSys)\n", 57);
+        LogSink::DebugOut("[aoe2-switch] EntryHook: executing func_104FA0 (InitSys)\n", 57);
 #endif
         SET_GPR_U64(ctx, 4, 0); // move $a0, $zero
         ctx->pc = 0x104FA0u;
@@ -94,13 +95,13 @@ void EntryHook(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     char spbuf[128];
     snprintf(spbuf, sizeof(spbuf), "[aoe2-switch] EntryHook: sp=0x%x gp=0x%x argc=%d\n",
              (unsigned)GPR_U32(ctx, 29), (unsigned)GPR_U32(ctx, 28), (int)GPR_S32(ctx, 4));
-    svcOutputDebugString(spbuf, strlen(spbuf));
+    LogSink::DebugOut(spbuf, strlen(spbuf));
 #endif
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook: ready to dispatch game main (0x220530)!\n", 66);
+    LogSink::DebugOut("[aoe2-switch] EntryHook: ready to dispatch game main (0x220530)!\n", 66);
 #endif
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] EntryHook: returning to scheduler with pc=0x10CB58\n", 65);
+    LogSink::DebugOut("[aoe2-switch] EntryHook: returning to scheduler with pc=0x10CB58\n", 65);
 #endif
 }
 
@@ -109,7 +110,7 @@ void InstallEntryHook(PS2Runtime& runtime) {
         runtime.replaceFunction(0x100008u, EntryHook);
         std::cout << "[aoe2] native entry hook installed at 0x100008\n";
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] native entry hook installed at 0x100008\n", 53);
+        LogSink::DebugOut("[aoe2-switch] native entry hook installed at 0x100008\n", 53);
 #endif
     }
 }

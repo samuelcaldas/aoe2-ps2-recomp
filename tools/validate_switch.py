@@ -33,6 +33,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools.classify_diagnostics import RunVerdict, classify_run_log  # noqa: E402
 from tools.frame_analysis import analyze_frames, run_command  # noqa: E402
+from tools.runtime_settings_file import validate_runtime_settings  # noqa: E402
 
 CONTAINER_ROOT = "/src"
 IMAGE = "aoe2-switch-emulator"
@@ -153,9 +154,6 @@ def ryujinx_config_setup(config_dir: str, width: int = 1280, height: int = 760) 
         "    json.dump(cfg, f, indent=2)",
         "\"",
     ]
-
-
-RUNTIME_SETTING_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*=[A-Za-z0-9_.:-]*$")
 
 
 def runtime_settings_commands(settings: tuple, sdcard_dir: str) -> list[str]:
@@ -408,9 +406,10 @@ def main(argv: list | None = None) -> int:
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if args.scenario in REMOVED_SCENARIOS:
         parser.error(f"scenario {args.scenario!r} was removed; {REMOVED_SCENARIOS[args.scenario]}")
-    for setting in args.runtime_setting:
-        if not RUNTIME_SETTING_PATTERN.match(setting):
-            parser.error(f"--runtime-setting must be KEY=VALUE with [A-Za-z0-9_.:-] values, got {setting!r}")
+    try:
+        validate_runtime_settings(args.runtime_setting)
+    except ValueError as error:
+        parser.error(str(error))
     if args.nro is None:
         args.nro = Path(RELEASE_NRO_PATH if args.build_type == "release" else NRO_PATH)
 

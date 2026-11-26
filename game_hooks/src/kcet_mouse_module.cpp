@@ -1,3 +1,4 @@
+#include "runtime/log_sink.h"
 // Native kt_mouse module adapter; source functions are binary-checked model methods.
 #include <aoe2/game_hooks/native_input.hpp>
 #include <aoe2/mouse/kt_mouse_model.hpp>
@@ -110,23 +111,23 @@ constexpr std::array<DeviceRole, 4> kDeviceRoles{{
 
 void InstallNativeMouse(PS2Runtime& runtime) {
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] InstallNativeMouse ENTER\n", 39);
+    LogSink::DebugOut("[aoe2-switch] InstallNativeMouse ENTER\n", 39);
 #endif
     try {
         const auto switches = aoe2::game_hooks::native_input::ReadSwitches();
         if (!switches.Enabled("mouse")) {
             std::cout << "[aoe2] native kt_mouse: off\n";
 #if defined(__SWITCH__)
-            svcOutputDebugString("[aoe2-switch] native kt_mouse: off\n", 35);
+            LogSink::DebugOut("[aoe2-switch] native kt_mouse: off\n", 35);
 #endif
             return;
         }
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] native kt_mouse: Validating module\n", 49);
+        LogSink::DebugOut("[aoe2-switch] native kt_mouse: Validating module\n", 49);
 #endif
         aoe2::game_hooks::native_input::ValidateModule(runtime, "mouse", kEntries, kDeviceRoles);
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] native kt_mouse: Validated module\n", 48);
+        LogSink::DebugOut("[aoe2-switch] native kt_mouse: Validated module\n", 48);
 #endif
         g_mouse = std::make_unique<NativeMouse>(aoe2::game_hooks::EnsureMouseRpc());
         for (const FunctionEntry& entry : kEntries) {
@@ -136,12 +137,12 @@ void InstallNativeMouse(PS2Runtime& runtime) {
         aoe2::game_hooks::SetNativeMouseModuleInstalled(true);
         std::cout << "[aoe2] native kt_mouse: " << kEntries.size() << " functions replaced\n";
 #if defined(__SWITCH__)
-        svcOutputDebugString("[aoe2-switch] native kt_mouse: installed SUCCESS\n", 49);
+        LogSink::DebugOut("[aoe2-switch] native kt_mouse: installed SUCCESS\n", 49);
 #endif
     } catch (const std::exception& e) {
 #if defined(__SWITCH__)
         std::string err = std::string("[FATAL-MOUSE] Exception: ") + e.what() + "\n";
-        svcOutputDebugString(err.c_str(), err.length());
+        LogSink::DebugOut(err.c_str(), err.length());
 #endif
         std::cerr << "[aoe2] InstallNativeMouse exception: " << e.what() << '\n';
         throw;

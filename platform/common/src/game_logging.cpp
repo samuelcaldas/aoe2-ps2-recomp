@@ -1,3 +1,4 @@
+#include "runtime/log_sink.h"
 // Runner behavior adapted from the pinned PS2Recomp runner (GPL-3.0).
 #include "game_entry.hpp"
 #include <cstdlib>
@@ -79,7 +80,7 @@ protected:
       if (c == '\n' || buffer_.size() >= 2048) {
         if (c == '\n')
           buffer_.push_back('\n');
-        svcOutputDebugString(buffer_.data(), buffer_.size());
+        LogSink::DebugOut(buffer_.data(), buffer_.size());
         buffer_.clear();
       } else {
         buffer_.push_back(c);
@@ -92,7 +93,7 @@ protected:
     std::lock_guard<std::mutex> lock(mutex_);
     if (!buffer_.empty() &&
         (buffer_.back() == '\n' || buffer_.size() >= 1024)) {
-      svcOutputDebugString(buffer_.data(), buffer_.size());
+      LogSink::DebugOut(buffer_.data(), buffer_.size());
       buffer_.clear();
     }
     return 0;

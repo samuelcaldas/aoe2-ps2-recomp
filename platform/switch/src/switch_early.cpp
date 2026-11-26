@@ -1,3 +1,4 @@
+#include "runtime/log_sink.h"
 #include <csetjmp>
 #include <csignal>
 #include <cstddef>
@@ -29,7 +30,7 @@ extern void (*__init_array_end[])(void) __attribute__((weak));
 extern void _init(void);
 
 void __libc_init_array(void) {
-    svcOutputDebugString("[aoe2-switch] __libc_init_array START\n", 37);
+    LogSink::DebugOut("[aoe2-switch] __libc_init_array START\n", 37);
 
     if (__preinit_array_start && __preinit_array_end) {
         size_t count = __preinit_array_end - __preinit_array_start;
@@ -46,30 +47,31 @@ void __libc_init_array(void) {
         size_t count = __init_array_end - __init_array_start;
         char msg[128];
         int len = std::snprintf(msg, sizeof(msg), "[aoe2-switch] __init_array count = %zu\n", count);
-        svcOutputDebugString(msg, len);
+        LogSink::DebugOut(msg, len);
 
         for (size_t i = 0; i < count; i++) {
             len = std::snprintf(msg, sizeof(msg), "[aoe2-switch] init_array[%zu/%zu] -> %p\n", i, count, (void*)__init_array_start[i]);
-            svcOutputDebugString(msg, len);
+            LogSink::DebugOut(msg, len);
 
             if (__init_array_start[i]) {
                 __init_array_start[i]();
             }
 
             len = std::snprintf(msg, sizeof(msg), "[aoe2-switch] init_array[%zu/%zu] done\n", i, count);
-            svcOutputDebugString(msg, len);
+            LogSink::DebugOut(msg, len);
         }
     }
 
-    svcOutputDebugString("[aoe2-switch] __libc_init_array FINISHED\n", 40);
+    LogSink::DebugOut("[aoe2-switch] __libc_init_array FINISHED\n", 40);
 }
 
 [[noreturn]] void abort(void) noexcept {
-    svcOutputDebugString("[aoe2-switch] === abort() CALLED ===\n", 37);
+    LogSink::DebugOut("[aoe2-switch] === abort() CALLED ===\n", 37);
     void* caller = __builtin_return_address(0);
     char buf[128];
     snprintf(buf, sizeof(buf), "[aoe2-switch] abort() caller = %p\n", caller);
-    svcOutputDebugString(buf, strlen(buf));
+    LogSink::DebugOut(buf, strlen(buf));
+    LogSink::Instance().Flush();
     while (1) {
         svcSleepThread(100000000ULL);
     }
@@ -79,7 +81,7 @@ void __assert_func(const char *file, int line, const char *func, const char *fai
     char buf[512];
     snprintf(buf, sizeof(buf), "[aoe2-switch] ASSERTION FAILED: %s:%d: %s: %s\n",
              file ? file : "<?>", line, func ? func : "<?>", failedexpr ? failedexpr : "<?>");
-    svcOutputDebugString(buf, strlen(buf));
+    LogSink::DebugOut(buf, strlen(buf));
     abort();
 }
 
@@ -91,18 +93,20 @@ void __assert(const char *file, int line, const char *failedexpr) noexcept {
 static void switch_signal_handler(int sig) {
     char buf[128];
     snprintf(buf, sizeof(buf), "[aoe2-switch] SIGNAL CAUGHT: %d caller=%p\n", sig, __builtin_return_address(0));
-    svcOutputDebugString(buf, strlen(buf));
+    LogSink::DebugOut(buf, strlen(buf));
+    LogSink::Instance().Flush();
     while (1) {
         svcSleepThread(100000000ULL);
     }
 }
 
 extern "C" void switch_early_terminate() noexcept {
-    svcOutputDebugString("[FATAL-TERMINATE] std::terminate() CALLED!\n", 43);
+    LogSink::DebugOut("[FATAL-TERMINATE] std::terminate() CALLED!\n", 43);
     void* caller = __builtin_return_address(0);
     char buf[128];
     snprintf(buf, sizeof(buf), "[FATAL-TERMINATE] caller = %p\n", caller);
-    svcOutputDebugString(buf, strlen(buf));
+    LogSink::DebugOut(buf, strlen(buf));
+    LogSink::Instance().Flush();
     while (1) {
         svcSleepThread(100000000ULL);
     }
@@ -119,5 +123,5 @@ extern "C" void userAppInit(void) {
     signal(SIGILL, switch_signal_handler);
     signal(SIGFPE, switch_signal_handler);
     signal(SIGBUS, switch_signal_handler);
-    svcOutputDebugString("[aoe2-switch] userAppInit CALLED with early terminate & signal handlers\n", 73);
+    LogSink::DebugOut("[aoe2-switch] userAppInit CALLED with early terminate & signal handlers\n", 73);
 }

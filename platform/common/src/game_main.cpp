@@ -1,3 +1,4 @@
+#include "runtime/log_sink.h"
 #include <exception>
 #include <string>
 #if defined(__SWITCH__)
@@ -36,17 +37,17 @@ void use_disc_image(const std::filesystem::path& image) {
 
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] run_game START\n", 29);
+    LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
 #endif
     PS2Runtime runtime;
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] PS2Runtime constructed\n", 37);
+    LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);
 #endif
     aoe2::runtime::Deci2RuntimeSession tty(runtime);
     if (!runtime.initialize(aoe2::platform::game_window_title(path).c_str()))
         throw std::runtime_error("Failed to initialize PS2 runtime");
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] PS2Runtime initialized\n", 37);
+    LogSink::DebugOut("[aoe2-switch] PS2Runtime initialized\n", 37);
 #endif
     tty.reset();
     if (!runtime.loadELF(path.string())) throw std::runtime_error("Failed to load ELF: " + path.string());
@@ -60,7 +61,7 @@ void use_disc_image(const std::filesystem::path& image) {
         std::cerr << "[switch-storage] active mc0=" << paths.mcRoot.string()
                   << " mc1=sdmc:/switch/aoe2/mc1\n";
     }
-    svcOutputDebugString("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
+    LogSink::DebugOut("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
 #endif
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
     aoe2::game_hooks::MapViewSession map_view_session(runtime);
@@ -72,7 +73,7 @@ void use_disc_image(const std::filesystem::path& image) {
     }
     use_disc_image(image);
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] calling runtime.run()\n", 36);
+    LogSink::DebugOut("[aoe2-switch] calling runtime.run()\n", 36);
 #endif
     runtime.run();
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
@@ -89,10 +90,10 @@ void use_disc_image(const std::filesystem::path& image) {
 
 int main(int count, char* arguments[]) {
 #if defined(__SWITCH__)
-    svcOutputDebugString("[aoe2-switch] Entering main() BEFORE EVERYTHING\n", 48);
+    LogSink::DebugOut("[aoe2-switch] Entering main() BEFORE EVERYTHING\n", 48);
     std::set_terminate(switch_early_terminate);
     aoe2::platform::switch_env::SwitchPlatform::Instance().Initialize(count, arguments);
-    svcOutputDebugString("[aoe2-switch] SwitchPlatform initialized.\n", 42);
+    LogSink::DebugOut("[aoe2-switch] SwitchPlatform initialized.\n", 42);
     {
         PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
         paths.mcRoot = "sdmc:/switch/aoe2/mc0";
@@ -101,7 +102,7 @@ int main(int count, char* arguments[]) {
         if (!ec) std::filesystem::create_directories("sdmc:/switch/aoe2/mc1", ec);
         if (ec) {
             std::cerr << "[switch-storage] failed to create memory card directory: " << ec.message() << '\n';
-            svcOutputDebugString("[aoe2-switch] memory card directory creation failed\n", 51);
+            LogSink::DebugOut("[aoe2-switch] memory card directory creation failed\n", 51);
             aoe2::platform::switch_env::SwitchPlatform::Instance().Shutdown();
             aoe2::platform::finish_game_process(1);
         }

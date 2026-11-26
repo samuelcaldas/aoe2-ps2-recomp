@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import extract_disc
+from tools.runtime_settings_file import validate_runtime_settings, write_runtime_ini
 
 CD_ROOT = REPO_ROOT / "game" / "SLES-50282"
 DIST = REPO_ROOT / "dist"
@@ -54,7 +55,7 @@ def build_output(platform: str, build_type: str) -> Path:
     return REPO_ROOT / "build" / "docker-android"
 
 
-def stage_platform(platform: str, build_type: str, iso: Path | None = None) -> Path:
+def stage_platform(platform: str, build_type: str, iso: Path | None = None, runtime_settings=()) -> Path:
     output = build_output(platform, build_type)
     data_target = (DIST / "pc" if platform == "pc" else
                    DIST / "switch" / "switch" / "aoe2" if platform == "switch" else
@@ -75,6 +76,8 @@ def stage_platform(platform: str, build_type: str, iso: Path | None = None) -> P
             shutil.copy2(iso, target / "aoe2.iso")
         for nro in output.glob("*.nro"):
             shutil.copy2(nro, target / nro.name)
+        # Always (re)written so a stale runtime.ini from an earlier diagnostic run is never shipped.
+        write_runtime_ini(target, runtime_settings)
         return DIST / "switch"
     target = DIST / "android"
     copy_game_folder(target / "data")
@@ -101,7 +104,13 @@ def main(argv: list | None = None) -> int:
                         help="stage extracted files without an ISO (experimental; sector reads are unsupported)")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--build-type", choices=("Debug", "Release", "RelWithDebInfo"), default="Release")
+    parser.add_argument("--runtime-setting", action="append", default=[], metavar="KEY=VALUE",
+                        help="Switch only: write KEY=VALUE into dist/switch/switch/aoe2/runtime.ini (repeatable)")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        validate_runtime_settings(args.runtime_setting)
+    except ValueError as error:
+        parser.error(str(error))
     platforms = PLATFORMS if args.platform == "all" else (args.platform,)
     try:
         iso = extract_disc.find_iso(args.iso)
@@ -112,7 +121,7 @@ def main(argv: list | None = None) -> int:
         for platform in platforms:
             if args.docker:
                 run_build(platform, args)
-            print(f"[dist] {platform}: {stage_platform(platform, args.build_type, None if args.experimental_extracted_disc else iso)}", flush=True)
+            print(f"[dist] {platform}: {stage_platform(platform, args.build_type, None if args.experimental_extracted_disc else iso, tuple(args.runtime_setting))}", flush=True)
     except (extract_disc.DiscExtractError, subprocess.CalledProcessError, FileNotFoundError, FileExistsError) as error:
         sys.stderr.write(f"Error: {error}\n")
         return 1
