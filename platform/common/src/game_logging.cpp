@@ -61,8 +61,22 @@ void redirect_logcat() {
 #include <streambuf>
 #include <string>
 #include <switch.h>
+#include <sys/iosupport.h>
 
 namespace {
+// C stdio (printf/puts/fprintf(stderr)) bypasses std::cerr and libnx only routes stderr to the svc channel.
+// Send both stdout and stderr through LogSink so aoe2.log and the overlay see them too.
+ssize_t log_sink_write(struct _reent *, void *, const char *text, size_t length) {
+  LogSink::DebugOut(text, length);
+  return static_cast<ssize_t>(length);
+}
+
+const devoptab_t s_log_sink_devoptab = {
+    .name = "logsink",
+    .structSize = 0,
+    .write_r = log_sink_write,
+};
+
 class SwitchSvcStreambuf : public std::streambuf {
 protected:
   int overflow(int c) override {
@@ -117,6 +131,10 @@ void initialize_game_logging() {
   // unbuffered operator<< token spamming svcOutputDebugString hundreds of
   // thousands of times.
   consoleDebugInit(debugDevice_SVC);
+  devoptab_list[STD_OUT] = &s_log_sink_devoptab;
+  devoptab_list[STD_ERR] = &s_log_sink_devoptab;
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  setvbuf(stderr, nullptr, _IONBF, 0);
   std::cout.rdbuf(&s_switch_svc_buf);
   std::cerr.rdbuf(&s_switch_svc_buf);
   std::clog.rdbuf(&s_switch_svc_buf);

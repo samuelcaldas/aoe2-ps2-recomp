@@ -89,6 +89,8 @@ void use_disc_image(const std::filesystem::path& image) {
 }
 
 int main(int count, char* arguments[]) {
+  // First, so every later message (including the storage setup below) reaches LogSink and aoe2.log.
+  aoe2::platform::initialize_game_logging();
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] Entering main() BEFORE EVERYTHING\n", 48);
     std::set_terminate(switch_early_terminate);
@@ -112,7 +114,6 @@ int main(int count, char* arguments[]) {
     }
 #endif
     try {
-        aoe2::platform::initialize_game_logging();
         run_game(aoe2::platform::game_path(count, arguments), aoe2::platform::disc_image_path(count, arguments));
     } catch (const std::exception& error) {
         std::cerr << "[main] fatal exception: " << error.what() << '\n';
