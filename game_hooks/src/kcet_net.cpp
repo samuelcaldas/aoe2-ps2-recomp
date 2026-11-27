@@ -7,10 +7,13 @@
 #include <aoe2/platform/desktop/udp_transport.hpp>
 #endif
 #include "runtime/ee_scheduler.h"
+#include "runtime/log_sink.h"
 #include "runtime/ps2_memory.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -29,6 +32,17 @@ constexpr uint32_t kNodeIdBytes = 8;
 constexpr uint64_t kNoPacketLatencyCycles = EeScheduler::kEeClockHz / 1000;
 
 std::mutex g_net_mutex;
+
+// Rate-limited trace of the socket wrappers (first calls, then a sample) so a stalled receiver is visible
+// in aoe2.log without flooding it.
+void TraceNet(const char* operation, int socket, int result) {
+    static std::atomic<uint64_t> count{0};
+    if (!LogSink::AllowRated(count, 24, 2000)) return;
+    char text[128];
+    const int length = std::snprintf(text, sizeof(text), "[net] %s socket=%d result=%d (#%llu)\n", operation, socket,
+                                     result, static_cast<unsigned long long>(count.load()));
+    if (length > 0) LogSink::DebugOut(text, static_cast<std::size_t>(length));
+}
 
 struct NetworkState {
     std::unique_ptr<ITransportFactory> factory;
@@ -89,7 +103,9 @@ int AsInt(R5900Context* ctx, int reg) { return static_cast<int>(getRegU32(ctx, r
 
 void NetOpen(uint8_t*, R5900Context* ctx, PS2Runtime*) {
     std::lock_guard<std::mutex> lock(g_net_mutex);
-    ReturnToCaller(ctx, Model().Open(AsInt(ctx, kRegA0), AsInt(ctx, kRegA1), AsInt(ctx, kRegA2)));
+    const int result = Model().Open(AsInt(ctx, kRegA0), AsInt(ctx, kRegA1), AsInt(ctx, kRegA2));
+    TraceNet("open", AsInt(ctx, kRegA0), result);
+    ReturnToCaller(ctx, result);
 }
 
 using AddressCall = int (IlinkSocketModel::*)(int, const uint8_t*, int);
@@ -101,7 +117,9 @@ void CallWithAddress(uint8_t* rdram, R5900Context* ctx, AddressCall call) {
     const std::size_t readable = static_cast<std::size_t>(std::clamp(length, 0, int{kIlinkAddressLength}));
     if (!ReadGuest(rdram, getRegU32(ctx, kRegA1), record.data(), readable))
         return ReturnToCaller(ctx, kErrorFailure);
-    ReturnToCaller(ctx, (Model().*call)(AsInt(ctx, kRegA0), record.data(), length));
+    const int result = (Model().*call)(AsInt(ctx, kRegA0), record.data(), length);
+    TraceNet("bind/connect", AsInt(ctx, kRegA0), result);
+    ReturnToCaller(ctx, result);
 }
 
 void NetBind(uint8_t* rdram, R5900Context* ctx, PS2Runtime*) { CallWithAddress(rdram, ctx, &IlinkSocketModel::Bind); }
@@ -128,6 +146,7 @@ int ReceiveLocked(uint8_t* rdram, R5900Context* ctx) {
     std::array<uint8_t, kFrameBytes> data{};
     const int count = Model().Receive(AsInt(ctx, kRegA0), data.data(), capacity);
     CopyReceived(rdram, getRegU32(ctx, kRegA1), data, count, capacity);
+    TraceNet("recv", AsInt(ctx, kRegA0), count);
     ReturnToCaller(ctx, count);
     return count;
 }
@@ -153,6 +172,7 @@ int ReceiveFromLocked(uint8_t* rdram, R5900Context* ctx) {
         WriteGuest(rdram, getRegU32(ctx, kRegT0), record.data(), record.size());
         WriteGuest(rdram, length_pointer, reinterpret_cast<const uint8_t*>(&address_length), sizeof(address_length));
     }
+    TraceNet("recvfrom", AsInt(ctx, kRegA0), count);
     ReturnToCaller(ctx, count);
     return count;
 }
