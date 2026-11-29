@@ -78,6 +78,8 @@ Rules:
 - **Still not tracked:** game binaries, ISOs, Ghidra projects/exports, function maps, disassembly produced from the binary, and generated C++.
 - Do not modify the decomp repository from here. Generated C++ is never edited in place.
 
+**NRO icon derived from owned game files.** `tools/extract_nro_icon.py` reads the `APPICON` group of the owned HD executable and writes a 256×256 JPEG to `game/switch/icon.jpg`. This is game art, so the file stays git-ignored, is never committed, and a published NRO (which embeds it) must not be redistributed.
+
 ## 5. Sources
 - https://github.com/ran-j/PS2Recomp
 - https://github.com/KIexster/god-of-war-recomp

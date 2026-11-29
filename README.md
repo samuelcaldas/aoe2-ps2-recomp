@@ -191,28 +191,50 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
 
    The Release artifact is `build/docker-switch-release/aoe2_game.nro`; Debug uses `build/docker-switch/aoe2_game.nro`, and `RelWithDebInfo` uses `build/docker-switch-relwithdebinfo/aoe2_game.nro`. HD assets can be opted in with `--enable-hd-assets`. Docker uses the `docker-dev` context and the repository's pinned devkitPro image. A successful build only confirms compilation; boot and gameplay still need to be checked on the target.
 
-4. Power off the Switch, insert its SD card in the computer, and copy the NRO and the contents of the imported game directory to the following layout. Do not rename the data directory: the application mounts `sdmc:/switch/aoe2/` as its game root. Preserve the original directory hierarchy from the disc extraction.
+   The NRO icon (shown in the Homebrew Menu) is derived locally from the owned game's HD executable by `tools/extract_nro_icon.py` into `game/switch/icon.jpg`. That file is git-ignored game art: it is never committed or published, and without it the NRO keeps the default icon. The Switch build runs the extractor automatically unless `--skip-extract` is given.
+
+4. Power off the Switch, insert its SD card in the computer, and copy the NRO, the extracted game files **and the disc image** to the layout below. Do not rename the data directory: the application mounts `sdmc:/switch/aoe2/` as its game root. The ISO is required at runtime: the game reads sectors by their real disc LBN, which only the disc image can resolve (the extracted files cover file-name lookups only). Without `aoe2.iso` the game stalls on the loading screen. `tools/setup_game.py --platform switch` stages this layout under `dist/switch/switch/aoe2/`.
 
    ```text
    SD:/switch/aoe2/aoe2_game.nro
    SD:/switch/aoe2/AOK.ELF
-   SD:/switch/aoe2/aoe2.iso
+   SD:/switch/aoe2/aoe2.iso          # required: sector reads resolve through the disc image
    SD:/switch/aoe2/<other extracted disc files and directories>
+   SD:/switch/aoe2/runtime.ini       # optional runtime knobs, see below
    SD:/switch/aoe2/mc0/              # created/used for PS2 memory-card data
    SD:/switch/aoe2/mc1/              # created/used for PS2 memory-card data
    ```
 
-   For example, from the repository root with the Switch SD mounted at `/media/$USER/SWITCH`, copy the generated NRO, then merge the imported directory contents:
+   Ready-to-copy folder (run from the repository root after the Release build; `--skip-extract` reuses `game/SLES-50282`):
+
+   ```bash
+   python3 tools/setup_game.py --platform switch --skip-extract --build-type Release
+   # then copy the CONTENTS of dist/switch/switch/ to the SD card root
+   cp -a dist/switch/switch/. "/media/$USER/SWITCH/"
+   sync
+   ```
+
+   Or by hand, with the Switch SD mounted at `/media/$USER/SWITCH` (replace with the actual mount point):
 
    ```bash
    install -D build/docker-switch-release/aoe2_game.nro "/media/$USER/SWITCH/switch/aoe2/aoe2_game.nro"
-   cp -a game/SLES-50282/. "/media/$USER/SWITCH/switch/aoe2/"
-   cp "/path/to/owned-disc.iso" "/media/$USER/SWITCH/switch/aoe2/aoe2.iso"
+   cp -a game/SLES-50282/. "/media/$USER/SWITCH/switch/aoe2/"   # includes aoe2.iso
    mkdir -p "/media/$USER/SWITCH/switch/aoe2/mc0" "/media/$USER/SWITCH/switch/aoe2/mc1"
    sync
    ```
 
-   Replace the example mount path with the actual SD-card mount point. `cp -a` merges the imported game files without removing the NRO. Eject the card safely, return it to the Switch, launch `aoe2_game` from the Homebrew Menu, and retain the `mc0/` and `mc1/` directories between runs so memory-card saves persist. For emulator-side manual inspection of the Release build, use `python3 tools/view_switch_novnc.py --nro build/docker-switch-release/aoe2_game.nro`; see also [the active Switch plan](docs/plans/switch-functional-baseline.md).
+   Eject the card safely, return it to the Switch, and launch `aoe2_game` from the Homebrew Menu. Keep `mc0/` and `mc1/` between runs so memory-card saves persist.
+
+   **Runtime settings on Switch use `runtime.ini`, not environment variables.** The guest cannot read host environment variables, so a line such as `AOE2_LOG_FPS=1` must go in `SD:/switch/aoe2/runtime.ini` (`KEY=VALUE` per line, `#` comments). Example for FPS logging and GS placement:
+
+   ```text
+   AOE2_LOG_FPS=1
+   AOE2_GS_CORE=2
+   ```
+
+   To debug a stall on hardware, add `AOE2_OVERLAY=1` (FPS counters and the last log lines on screen) and `AOE2_LOG_FILE=1` (`SD:/switch/aoe2/aoe2.log`, readable after exiting). `python3 tools/setup_game.py --platform switch --skip-extract --runtime-setting AOE2_OVERLAY=1 --runtime-setting AOE2_LOG_FILE=1` stages the file in `dist/switch/`.
+
+   The file is read once at startup; a malformed line stops startup and the log names the line. Each knob logs its source (`env`, `file` or `unset`). The full key list and defaults are in [`docs/switch-target-architecture.md`](docs/switch-target-architecture.md) §3.y. `map_view.ini` (`mode=legacy|relocation|native`) is the existing file-based setting for the viewport. For emulator-side manual inspection of the Release build, use `python3 tools/view_switch_novnc.py --nro build/docker-switch-release/aoe2_game.nro`; see also [the active Switch plan](docs/plans/switch-functional-baseline.md).
 
 ### EE game TTY diagnostics
 
@@ -235,7 +257,7 @@ The CMake option `AOE2_GAME_TTY` defaults to `ON`, independently of debug tracin
 ## Ready-to-copy device folders
 
 Put the owned ISO in `game/iso/` and run `python3 tools/setup_game.py --platform all --docker`.
-It extracts the disc, builds, and fills `dist/pc/`, `dist/switch/` (copy the inner
-`switch` folder to the SD card root) and `dist/android/`, including the ISO as `aoe2.iso`.
+It extracts the disc, builds, and fills `dist/pc/` (with the ISO as `aoe2.iso`), `dist/switch/` (copy the
+inner `switch` folder to the SD card root) and `dist/android/`. The ISO is staged into `dist/pc/` and `dist/switch/` (the Switch needs it for sector reads); `--experimental-extracted-disc` omits it.
 The experimental `--experimental-extracted-disc` option stages extracted files without the ISO;
 sector reads are not supported by this approach, so it is disabled by default.

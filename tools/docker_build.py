@@ -184,6 +184,20 @@ def ensure_disc_extracted(args: argparse.Namespace) -> None:
     print(f"[disc] {status}", flush=True)
 
 
+def ensure_nro_icon(args: argparse.Namespace) -> None:
+    """Best-effort: derive the Switch NRO icon from the owned game; warn and keep the default icon on failure."""
+    if getattr(args, "dry_run", False) or getattr(args, "skip_extract", False):
+        return
+    if canonical_platform_name(args.platform) != "switch":
+        return
+    result = subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "extract_nro_icon.py")],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(f"Warning: NRO icon not derived; the build keeps the default icon. {result.stderr.strip()}\n")
+    else:
+        print(result.stdout.strip(), flush=True)
+
+
 def check_preflight(args: argparse.Namespace) -> None:
     """Fail fast before any heavy work; raises PreflightError."""
     if shutil.which("docker") is None:
@@ -196,6 +210,7 @@ def check_preflight(args: argparse.Namespace) -> None:
     if args.jobs < 1:
         raise PreflightError("--jobs must be at least 1")
     ensure_disc_extracted(args)
+    ensure_nro_icon(args)
     if (args.experimental_expanded_viewport or args.experimental_native_graphics) and canonical_platform_name(args.platform) != "switch":
         raise PreflightError("experimental graphics options are available only for Switch")
     if not getattr(args, "dry_run", False):

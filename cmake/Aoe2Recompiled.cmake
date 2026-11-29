@@ -227,9 +227,21 @@ if(AOE2_BUILD_GAME)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/romfs_aoe2")
         nx_generate_nacp(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aoe2_game.nacp"
             NAME "AoE II Recomp" AUTHOR "aoe2-ps2-recomp" VERSION "0.1.0")
-        nx_create_nro(aoe2_game
-            NACP "${CMAKE_CURRENT_BINARY_DIR}/aoe2_game.nacp"
-            ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs_aoe2")
+        # Icon derived from the owned game by tools/extract_nro_icon.py (git-ignored, never published).
+        # Without it the NRO keeps devkitPro's default icon.
+        set(AOE2_NRO_ICON "${CMAKE_SOURCE_DIR}/game/switch/icon.jpg" CACHE FILEPATH "256x256 JPEG for the NRO")
+        if(EXISTS "${AOE2_NRO_ICON}")
+            message(STATUS "NRO icon: ${AOE2_NRO_ICON}")
+            nx_create_nro(aoe2_game
+                NACP "${CMAKE_CURRENT_BINARY_DIR}/aoe2_game.nacp"
+                ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs_aoe2"
+                ICON "${AOE2_NRO_ICON}")
+        else()
+            message(STATUS "NRO icon: devkitPro default (${AOE2_NRO_ICON} not found)")
+            nx_create_nro(aoe2_game
+                NACP "${CMAKE_CURRENT_BINARY_DIR}/aoe2_game.nacp"
+                ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs_aoe2")
+        endif()
 
         if(CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_STRIP)
             add_custom_command(TARGET aoe2_game POST_BUILD
