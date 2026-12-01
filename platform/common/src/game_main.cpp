@@ -89,12 +89,14 @@ void use_disc_image(const std::filesystem::path& image) {
 }
 
 int main(int count, char* arguments[]) {
-  // First, so every later message (including the storage setup below) reaches LogSink and aoe2.log.
+  // First, so every later message (including the storage setup below) reaches LogSink and the session log.
   aoe2::platform::initialize_game_logging();
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] Entering main() BEFORE EVERYTHING\n", 48);
     std::set_terminate(switch_early_terminate);
     aoe2::platform::switch_env::SwitchPlatform::Instance().Initialize(count, arguments);
+    if (!LogSink::Instance().EnableHistory("sdmc:/switch/aoe2/logs"))
+        std::cerr << "[switch-storage] could not open session log\n";
     LogSink::DebugOut("[aoe2-switch] SwitchPlatform initialized.\n", 42);
     {
         PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();

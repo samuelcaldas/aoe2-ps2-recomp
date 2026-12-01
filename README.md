@@ -223,7 +223,7 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
    AOE2_GS_CORE=2
    ```
 
-   To debug a stall on hardware, add `AOE2_OVERLAY=1` (FPS counters and the last log lines on screen) and `AOE2_LOG_FILE=1` (`SD:/switch/aoe2/aoe2.log`, readable after exiting). `python3 tools/setup_game.py --platform switch --skip-extract --runtime-setting AOE2_OVERLAY=1 --runtime-setting AOE2_LOG_FILE=1` stages the file in `dist/switch/`.
+   Every Switch launch creates a fresh file under `SD:/switch/aoe2/logs/`. Read the newest `aoe2-<unix-time>-<suffix>.log` over USB after exiting. Earlier runs and the legacy root-level `aoe2.log` are preserved. To see recent lines on screen as well, add `AOE2_OVERLAY=1` to `runtime.ini`.
 
    The file is read once at startup; a malformed line stops startup and the log names the line. Each knob logs its source (`env`, `file` or `unset`). The full key list and defaults are in [`docs/switch-target-architecture.md`](docs/switch-target-architecture.md) §3.y. `map_view.ini` (`mode=legacy|relocation|native`) is the existing file-based setting for the viewport. For emulator-side manual inspection of the Release build, use `python3 tools/view_switch_novnc.py --nro build/docker-switch-release/aoe2_game.nro`; see also [the active Switch plan](docs/plans/switch-functional-baseline.md).
 
