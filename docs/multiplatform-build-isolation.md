@@ -173,10 +173,7 @@ When investigating runtime behavior, opt in to the relevant trace logging; it ca
 ## Disc extraction and dist folders
 
 `tools/docker_build.py` runs `tools/extract_disc.py` first (skip with `--skip-extract`): it
-extracts the ISO into `game/SLES-50282/` with a `disc_layout.json` manifest of real LBNs. The
-runtime registers those files at their true sectors, so devices need no ISO. `tools/setup_game.py`
-stages `dist/<device>/` (git-ignored) without any `.iso`; the Switch and Android validators also
-skip `aoe2.iso` when seeding the device.
+extracts the ISO into `game/SLES-50282/` with a `disc_layout.json` manifest of real LBNs. The standard device package also includes the owned ISO for sector reads. For Switch, copy the inner `switch` directory from `dist/switch/` to the SD root. See the [complete SD inventory](../README.md#build-and-install-on-a-nintendo-switch).
 
 ### Validation build selection
 

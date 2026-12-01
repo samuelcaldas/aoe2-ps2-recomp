@@ -54,7 +54,7 @@ On all platforms, the runtime resolves an external **Assets Directory** located 
 | :--- | :--- | :--- | :--- |
 | **Desktop (Linux/x86_64)** | `build/aoe2_recomp` | `./assets/` or `~/.local/share/aoe2-recomp/assets/` | Relative to working directory or XDG data home |
 | **Desktop (Windows)** | `aoe2_recomp.exe` | `./assets/` or `%APPDATA%/aoe2-recomp/assets/` | Relative to `.exe` |
-| **Nintendo Switch (libnx)** | `sdmc:/switch/aoe2/aoe2.nro` | `sdmc:/switch/aoe2/assets/` or `romfs:/assets/` | External on SD card or mounted via RomFS |
+| **Nintendo Switch (libnx)** | `sdmc:/switch/aoe2/aoe2_game.nro` | `sdmc:/switch/aoe2/assets/` or `romfs:/assets/` | External on SD card or mounted via RomFS |
 | **Android (NDK)** | APK internal native lib | External files dir: `Android/data/<pkg>/files/assets/` | Readily swappable without recompiling APK |
 
 ---

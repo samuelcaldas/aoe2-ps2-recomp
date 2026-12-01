@@ -75,4 +75,4 @@ Every platform runs in a strictly named, labeled container. Builds on different 
    python3 tools/classify_diagnostics.py --log build.log [--out report.json]
    ```
 
-Note: `docker_build.py` auto-extracts the owned ISO (`tools/extract_disc.py`, `--skip-extract` to disable); devices never receive the ISO. One-shot: `tools/setup_game.py`.
+The standard Switch install includes the owned image as `sdmc:/switch/aoe2/aoe2.iso` alongside the extracted files. See the [SD inventory and staging commands](../../../README.md#build-and-install-on-a-nintendo-switch).

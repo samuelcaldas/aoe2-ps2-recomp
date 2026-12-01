@@ -94,7 +94,7 @@ The target is GS-independent presentation for all screens. The current Switch pr
 * **Asset Location**:
   - On the Switch, applications cannot assume current working directory is the repository root.
   - Call `fsdevMountSdmc()` at initialization.
-  - Assets (`aoe2.iso`, extracted game assets, and `kcet_hooks.ini`) must be resolved relative to `sdmc:/switch/aoe2/`.
+  - Resolve game files relative to `sdmc:/switch/aoe2/`. See the [SD inventory and install instructions](../README.md#build-and-install-on-a-nintendo-switch).
 * **Memory Card & Persistent Saves**:
   - Emulate PS2 `mc0:` and `mc1:` as persistent directories on the SD card: `sdmc:/switch/aoe2/mc0/` and `sdmc:/switch/aoe2/mc1/`. The runtime creates both directories during startup and reports creation failures. The memory-card backend writes there directly; Switch user SaveData is not used.
 

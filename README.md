@@ -162,15 +162,13 @@ These commands describe the available tooling, not verified boot or gameplay on 
 
 This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch running homebrew. The repository does not provide the game executable or assets. Keep the ISO, extracted files, generated C++, and NRO local; they are ignored by Git. Place the owned ISO at `sdmc:/switch/aoe2/aoe2.iso` beside the NRO and extracted disc contents.
 
-1. Put the owned disc image somewhere outside the repository, then install pinned dependencies and import/extract the disc. `7z` must be installed on the host for ISO extraction. The import checks that the disc contains the expected executable before copying files into the ignored `game/SLES-50282/` directory.
+1. Extract the owned disc with the standard-library extractor. It checks the PAL executable, preserves the disc tree, places a copy of the boot ELF at the data root, and writes the sector layout used for installation checks.
 
    ```bash
    python3 tools/bootstrap_dependencies.py
-   python3 tools/import_owned_disc.py --iso "$HOME/games/Age of Empires II (PS2 PAL).iso"
+   python3 tools/extract_disc.py --iso "$HOME/games/Age of Empires II (PS2 PAL).iso"
    python3 tools/verify_owned_game.py
    ```
-
-   If you have only the matching `AOK.ELF`, import it with `python3 tools/import_owned_game.py --source /path/to/AOK.ELF`. The ELF-only route does not provide the other disc files required for runtime-loaded data and overlays; importing the full disc is recommended.
 
 2. Generate the recompilation output if `generated/SLES-50282/` and `analysis/generated/` are not already present locally. Configure `GHIDRA_HOME` to the installed Ghidra directory; the pipeline installs/checks the pinned R5900 extension and requires the authoritative Ghidra export.
 
@@ -179,6 +177,7 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
    python3 tools/install_ghidra_ee_extension.py
    python3 tools/run_ps2recomp_pipeline.py
    python3 tools/verify_generation_manifest.py
+   python3 tools/resolve_kcet_hooks.py
    ```
 
    Generated code and analysis files remain local and untracked. Once they exist, this generation step is needed only after changing the owned input, generation configuration, or pipeline.
@@ -193,37 +192,29 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
 
    The NRO icon (shown in the Homebrew Menu) is derived locally from the owned game's HD executable by `tools/extract_nro_icon.py` into `game/switch/icon.jpg`. That file is git-ignored game art: it is never committed or published, and without it the NRO keeps the default icon. The Switch build runs the extractor automatically unless `--skip-extract` is given.
 
-4. Power off the Switch, insert its SD card in the computer, and copy the NRO, the extracted game files **and the disc image** to the layout below. Do not rename the data directory: the application mounts `sdmc:/switch/aoe2/` as its game root. The ISO is required at runtime: the game reads sectors by their real disc LBN, which only the disc image can resolve (the extracted files cover file-name lookups only). Without `aoe2.iso` the game stalls on the loading screen. `tools/setup_game.py --platform switch` stages this layout under `dist/switch/switch/aoe2/`.
+4. Install the Release under `sdmc:/switch/aoe2/`. Keep the filenames, capitalization and subdirectories shown below. The standard package uses the owned ISO for sector reads and the extracted tree for file lookups.
 
-   ```text
-   SD:/switch/aoe2/aoe2_game.nro
-   SD:/switch/aoe2/AOK.ELF
-   SD:/switch/aoe2/aoe2.iso          # required: sector reads resolve through the disc image
-   SD:/switch/aoe2/<other extracted disc files and directories>
-   SD:/switch/aoe2/runtime.ini       # optional runtime knobs, see below
-   SD:/switch/aoe2/mc0/              # created/used for PS2 memory-card data
-   SD:/switch/aoe2/mc1/              # created/used for PS2 memory-card data
-   ```
+   | Contents relative to `sdmc:/switch/aoe2/` | Purpose |
+   |---|---|
+   | `aoe2_game.nro` | Switch executable launched from the Homebrew Menu. |
+   | `AOK.ELF` | Extracted boot executable at the data root, SHA-1 `f478e19f2059d52899b691483ef5c7522e30e17c`. Keep the original copy in the disc tree as well. |
+   | `aoe2.iso` | Complete owned SLES-50282 disc image, installed under this exact name. |
+   | `SYSTEM.CNF`, `SLES_502.82`, `ALL_DATA.BIN`, `DATA.CAT` | Original disc-root files. |
+   | `EN/`, `FR/`, `GR/`, `IT/`, `SP/`, `MODULES/`, `MODULES2/`, `PPS_PAL/` | Complete extracted subtrees, including regional overlays and IOP modules. |
+   | `disc_layout.json` | Extractor-generated inventory of every disc file, its byte size and its starting sector. |
+   | `kcet_hooks.ini` | Generated address map for KCET host hooks. Run `python3 tools/resolve_kcet_hooks.py` after generating the function map and before staging the SD folder. |
 
-   Ready-to-copy folder (run from the repository root after the Release build; `--skip-extract` reuses `game/SLES-50282`):
+   **Optional files and persistent data.** Keep `native_modules.ini` when reproducing a particular module configuration. `map_view.ini` selects the presentation mode and `runtime.ini` supplies runtime settings. The optional HD asset pack goes under `assets/` for HD-enabled builds. The runtime creates `mc0/` and `mc1/` on a writable card. Preserve existing save directories and card images when updating an installation. A fresh install can start with empty cards.
+
+   From the repository root, stage the existing Release build and copy the **inner `switch` directory** to the root of a freshly mounted SD card. Replace the mount point with the actual one.
 
    ```bash
-   python3 tools/setup_game.py --platform switch --skip-extract --build-type Release
-   # then copy the CONTENTS of dist/switch/switch/ to the SD card root
-   cp -a dist/switch/switch/. "/media/$USER/SWITCH/"
+   python3 tools/setup_game.py --platform switch --build-type Release --iso "$HOME/games/Age of Empires II (PS2 PAL).iso"
+   test -s dist/switch/switch/aoe2/aoe2_game.nro && test -s dist/switch/switch/aoe2/kcet_hooks.ini && cp -a dist/switch/switch "/media/$USER/SWITCH/"
    sync
    ```
 
-   Or by hand, with the Switch SD mounted at `/media/$USER/SWITCH` (replace with the actual mount point):
-
-   ```bash
-   install -D build/docker-switch-release/aoe2_game.nro "/media/$USER/SWITCH/switch/aoe2/aoe2_game.nro"
-   cp -a game/SLES-50282/. "/media/$USER/SWITCH/switch/aoe2/"   # includes aoe2.iso
-   mkdir -p "/media/$USER/SWITCH/switch/aoe2/mc0" "/media/$USER/SWITCH/switch/aoe2/mc1"
-   sync
-   ```
-
-   Eject the card safely, return it to the Switch, and launch `aoe2_game` from the Homebrew Menu. Keep `mc0/` and `mc1/` between runs so memory-card saves persist.
+   Before ejecting, check that the mounted card contains `switch/aoe2/aoe2_game.nro` and `switch/aoe2/aoe2.iso`. Eject safely and launch `aoe2_game` from the Homebrew Menu.
 
    **Runtime settings on Switch use `runtime.ini`, not environment variables.** The guest cannot read host environment variables, so a line such as `AOE2_LOG_FPS=1` must go in `SD:/switch/aoe2/runtime.ini` (`KEY=VALUE` per line, `#` comments). Example for FPS logging and GS placement:
 
@@ -257,7 +248,4 @@ The CMake option `AOE2_GAME_TTY` defaults to `ON`, independently of debug tracin
 ## Ready-to-copy device folders
 
 Put the owned ISO in `game/iso/` and run `python3 tools/setup_game.py --platform all --docker`.
-It extracts the disc, builds, and fills `dist/pc/` (with the ISO as `aoe2.iso`), `dist/switch/` (copy the
-inner `switch` folder to the SD card root) and `dist/android/`. The ISO is staged into `dist/pc/` and `dist/switch/` (the Switch needs it for sector reads); `--experimental-extracted-disc` omits it.
-The experimental `--experimental-extracted-disc` option stages extracted files without the ISO;
-sector reads are not supported by this approach, so it is disabled by default.
+The standard package includes the owned image under the name `aoe2.iso` in `dist/pc/`, `dist/switch/switch/aoe2/`, and `dist/android/data/`. The experimental `--experimental-extracted-disc` option omits the image and has no supported sector-read path. For the physical SD layout, see [Build and install on a Nintendo Switch](#build-and-install-on-a-nintendo-switch).

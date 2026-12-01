@@ -51,6 +51,7 @@ class TestSwitchValidationScript(unittest.TestCase):
 
     def test_memory_cards_use_persistent_non_overwriting_sdcard(self):
         self.assertIn("persistent memory cards", self.script)
+        self.assertNotIn('[ "$name" = aoe2.iso ] && continue', self.script)
         self.assertIn(
             'if [ ! -e "/src/build/switch-validation/ryujinx-data/sdcard/switch/aoe2/$name" ]',
             self.script,

@@ -76,7 +76,12 @@ the logical values are the inverse of that transform.
 - `validate_switch.py --scenario random-map-start` is the default. `campaign` and `campaign-auto` are rejected with the "removed" message.
 - The live run (`--mode native`, Ryujinx) stopped in the gated boot at `profile-name-a`. The memory card is empty, so the New Player dialog is needed. `xdotool type` does not reach the PS2 name field, so the name stays empty and the boot stops. The same problem is why the PC driver enters the name with on-screen keyboard clicks. Switch needs the same pad-driven name entry, which is not explored yet.
 - The pad flow after the boot has not run yet. The Game Settings focus steps are assumptions, and the checkpoints from a run will show the real order.
-- `aoe2.iso` is in the persistent Switch sdcard (`build/switch-validation/ryujinx-data/sdcard/switch/aoe2/`). The setup script skips that file, so its origin needs checking. Devices must never receive the disc image.
+
+### Release retest (2026-11-29)
+
+Ryujinx launches the Release NRO directly from the build directory. Its persistent game data lives under `build/switch-validation/ryujinx-data/sdcard/switch/aoe2/`. The validator seeds missing files from `game/SLES-50282/`. Place the owned image at `game/SLES-50282/aoe2.iso` for this workflow or copy it to the virtual SD game directory before launch. Existing files and saves persist between runs. See the [physical SD inventory](../README.md#build-and-install-on-a-nintendo-switch).
+
+The GS random-map run matched all 85 extracted disc files, the ISO, the layout and the hook map against the local sources by SHA-256. It reached Select Player with `---KB` still visible. The driver classified the card as ready and stopped before opening the name dialog. Entry into gameplay remains unverified.
 
 ## Known blocker: boot state and Start Game
 
