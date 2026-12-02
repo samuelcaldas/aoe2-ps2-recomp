@@ -2,10 +2,13 @@
 #include "gpu_snapshot.hpp"
 #include "game_overrides.h"
 #include "native_input_module_support.hpp"
+#include <iostream>
+#ifdef __SWITCH__
+#include <aoe2/renderer/map_view_compositor.hpp>
 #include "runtime/runtime_settings.h"
 #include <cstdio>
 #include <cstring>
-#include <iostream>
+#endif
 
 namespace {
 std::array<PS2Runtime::RecompiledFunction, 7> originals{};
@@ -21,14 +24,81 @@ void Observed(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
 constexpr std::array<PS2Runtime::RecompiledFunction, 7> observers{
     Observed<0>, Observed<1>, Observed<2>, Observed<3>, Observed<4>, Observed<5>, Observed<6>};
 
+#ifdef __SWITCH__
 // ABI verified against the owner decompilation (samuelcaldas/age-of-empires-2-decomp,
 // commit 84f354ff0, render_helper_21df50.cpp). This observes pixels before DMA packing or GS access.
-constexpr std::array<uint32_t, 5> surfaceEntries{0x0021df50, 0x0021cfb0, 0x00388010, 0x0021a960, 0x0021b560};
-constexpr std::array<const char*, 5> surfaceNames{"upload", "quad", "submit", "viewport", "logical-palette"};
+constexpr std::array<uint32_t, 6> surfaceEntries{0x0021df50, 0x0021cfb0, 0x00388010, 0x0021a960, 0x0021b560, 0x0021c990};
+constexpr std::array<const char*, 6> surfaceNames{"upload", "quad", "submit", "viewport", "logical-palette", "indexed-quad"};
 std::array<PS2Runtime::RecompiledFunction, surfaceEntries.size()> surfaceOriginals{};
 std::array<uint64_t, surfaceEntries.size()> surfaceCalls{};
 uint32_t surfaceDumps = 0;
 uint32_t paletteDumps = 0;
+
+// The owner palette uploader (render_palette_helper_21b440.cpp at 84f354ff0)
+// maps one 256-color palette to a 16x16 tile and swaps index bits 3 and 4.
+constexpr uint32_t paletteBase = 0x1f00;
+constexpr uint32_t scratchTexture = 0x28c0;
+constexpr uint32_t menuWidth = 640, menuHeight = 448;
+using aoe2::renderer::MapPalette;
+std::array<std::optional<MapPalette>, 32> menuPalettes;
+std::vector<uint8_t> menuIndices;
+uint64_t menuUploadCall = 0;
+bool menuLayerWritten = false;
+
+void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call,
+                       uint32_t width, uint32_t height, uint32_t format) {
+    if (menuLayerWritten) return;
+    const auto destination = getRegU32(ctx, 5);
+    const auto source = getRegU32(ctx, 8);
+    const auto x = static_cast<uint16_t>(getRegU32(ctx, 9));
+    const auto y = static_cast<uint16_t>(getRegU32(ctx, 10));
+    if (destination == scratchTexture) {
+        if (format != 0x13 || width != menuWidth || height != menuHeight || x || y ||
+            !source || source > PS2_RAM_SIZE - menuWidth * menuHeight) {
+            menuIndices.clear();
+            return;
+        }
+        menuIndices.assign(ram + source, ram + source + menuWidth * menuHeight);
+        menuUploadCall = call;
+    } else if (destination == paletteBase && format == 0 && width == 16 && height == 16 &&
+               (x % 16) == 0 && (y == 0 || y == 16) && source && source <= PS2_RAM_SIZE - 1024) {
+        const uint32_t slot = (x / 32) * 4 + ((x / 16) & 1u) + ((y / 16) * 2u);
+        if (slot >= menuPalettes.size()) return;
+        auto& palette = menuPalettes[slot].emplace();
+        for (uint32_t i = 0; i < palette.size(); ++i) {
+            const uint32_t swizzled = (i & ~0x18u) | ((i & 8u) << 1) | ((i & 16u) >> 1);
+            std::memcpy(palette[i].data(), ram + source + swizzled * 4, 4);
+        }
+    }
+}
+
+void ComposeObservedMenuLayer(const R5900Context* ctx, uint64_t call) {
+    if (menuLayerWritten || menuIndices.empty()) return;
+    const uint64_t tex = getRegU32(ctx, 5) | (uint64_t{static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 1))} << 32);
+    const auto texture = static_cast<uint32_t>(tex & 0x3fffu);
+    const auto format = static_cast<uint32_t>((tex >> 20) & 0x3fu);
+    const auto clut = static_cast<uint32_t>((tex >> 37) & 0x3fffu);
+    if (texture != scratchTexture || format != 0x13 || ((tex >> 51) & 0x3ffu) != 0 ||
+        clut < paletteBase || (clut - paletteBase) % 4 != 0)
+        return;
+    const auto slot = (clut - paletteBase) / 4;
+    if (slot >= menuPalettes.size() || !menuPalettes[slot]) return;
+
+    std::vector<uint8_t> pixels(menuWidth * menuHeight * 4);
+    if (!aoe2::renderer::PaintIndexedLayer(pixels, menuWidth, menuHeight,
+            {menuIndices, menuWidth, menuHeight, menuWidth}, *menuPalettes[slot], 0, 0))
+        return;
+    const auto path = PS2Runtime::getIoPaths().elfDirectory / "logs" / "native-menu-layer-640x448.rgba";
+    auto* file = std::fopen(path.string().c_str(), "wb");
+    if (!file) return;
+    const auto written = std::fwrite(pixels.data(), 1, pixels.size(), file);
+    const int closeResult = std::fclose(file);
+    if (written == pixels.size() && closeResult == 0) {
+        menuLayerWritten = true;
+        std::clog << "[surface-trace] native layer composed upload=" << menuUploadCall
+                  << " quad=" << call << " palette_slot=" << slot << '\n';
+    }
+}
 
 void CaptureSurfaceUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call, bool sampled) {
     const auto sp = getRegU32(ctx, 29);
@@ -38,6 +108,7 @@ void CaptureSurfaceUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t 
     const auto width = static_cast<uint16_t>(getRegU32(ctx, 11));
     const auto format = static_cast<uint16_t>(getRegU32(ctx, 6));
     const auto source = getRegU32(ctx, 8);
+    ObserveMenuUpload(ram, ctx, call, width, height, format);
     if (sampled) {
         char line[100];
         const auto length = std::snprintf(line, sizeof(line),
@@ -111,13 +182,15 @@ void ObserveSurface(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
         CaptureSurfaceUpload(ram, ctx, call, sampled);
     if constexpr (Slot == 3)
         if (sampled) ObserveViewportSource(ram, ctx, call);
+    if constexpr (Slot == 5)
+        ComposeObservedMenuLayer(ctx, call);
     surfaceOriginals[Slot](ram, ctx, runtime);
 }
 
 void InstallSurfaceTrace(PS2Runtime& runtime) {
     if (!RuntimeSettings::Get("AOE2_SURFACE_TRACE")) return;
     constexpr std::array<PS2Runtime::RecompiledFunction, surfaceEntries.size()> wrappers{
-        ObserveSurface<0>, ObserveSurface<1>, ObserveSurface<2>, ObserveSurface<3>, ObserveSurface<4>};
+        ObserveSurface<0>, ObserveSurface<1>, ObserveSurface<2>, ObserveSurface<3>, ObserveSurface<4>, ObserveSurface<5>};
     size_t installed = 0;
     for (size_t i = 0; i < surfaceEntries.size(); ++i) {
         surfaceOriginals[i] = runtime.lookupFunction(surfaceEntries[i]);
@@ -126,10 +199,13 @@ void InstallSurfaceTrace(PS2Runtime& runtime) {
     }
     std::clog << "[surface-trace] installed " << installed << '/' << surfaceEntries.size() << '\n';
 }
+#endif
 
 void InstallNativeGpu(PS2Runtime& runtime) {
     using namespace aoe2::game_hooks;
+#ifdef __SWITCH__
     InstallSurfaceTrace(runtime);
+#endif
     const bool native = native_input::ReadSwitches().Enabled("gpu");
     if (native) {
         gpu::Install(runtime);
