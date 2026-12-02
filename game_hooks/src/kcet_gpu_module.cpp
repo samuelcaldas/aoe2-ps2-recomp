@@ -39,11 +39,17 @@ uint32_t paletteDumps = 0;
 constexpr uint32_t paletteBase = 0x1f00;
 constexpr uint32_t scratchTexture = 0x28c0;
 constexpr uint32_t menuWidth = 640, menuHeight = 448;
+constexpr uint32_t panelWidth = 528, panelHeight = 297;
 using aoe2::renderer::MapPalette;
 std::array<std::optional<MapPalette>, 32> menuPalettes;
 std::vector<uint8_t> menuIndices;
+std::vector<uint8_t> menuBackdrop;
+uint32_t menuIndexWidth = 0;
+uint32_t menuIndexHeight = 0;
 uint64_t menuUploadCall = 0;
 bool menuLayerWritten = false;
+bool menuBackdropDimmed = false;
+bool menuPanelWritten = false;
 constexpr uint64_t menuQuadTraceLimit = 64;
 uint64_t menuFirstQuad = 0;
 
@@ -54,18 +60,22 @@ uint64_t QuadTexture(const R5900Context* ctx) {
 
 void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call,
                        uint32_t width, uint32_t height, uint32_t format) {
-    if (menuLayerWritten) return;
+    if (menuPanelWritten) return;
     const auto destination = getRegU32(ctx, 5);
     const auto source = getRegU32(ctx, 8);
     const auto x = static_cast<uint16_t>(getRegU32(ctx, 9));
     const auto y = static_cast<uint16_t>(getRegU32(ctx, 10));
     if (destination == scratchTexture) {
-        if (format != 0x13 || width != menuWidth || height != menuHeight || x || y ||
-            !source || source > PS2_RAM_SIZE - menuWidth * menuHeight) {
+        const bool backdrop = width == menuWidth && height == menuHeight;
+        const bool panel = width == panelWidth && height == panelHeight;
+        if (format != 0x13 || (!backdrop && !panel) || x || y ||
+            !source || source > PS2_RAM_SIZE - width * height) {
             menuIndices.clear();
             return;
         }
-        menuIndices.assign(ram + source, ram + source + menuWidth * menuHeight);
+        menuIndices.assign(ram + source, ram + source + width * height);
+        menuIndexWidth = width;
+        menuIndexHeight = height;
         menuUploadCall = call;
     } else if (destination == paletteBase && format == 0 && width == 16 && height == 16 &&
                (x % 16) == 0 && (y == 0 || y == 16) && source && source <= PS2_RAM_SIZE - 1024) {
@@ -79,8 +89,38 @@ void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t cal
     }
 }
 
-void ComposeObservedMenuLayer(const R5900Context* ctx, uint64_t call) {
-    if (menuLayerWritten || menuIndices.empty()) return;
+bool WriteMenuPreview(const char* name, std::span<const uint8_t> pixels) {
+    const auto path = PS2Runtime::getIoPaths().elfDirectory / "logs" / name;
+    auto* file = std::fopen(path.string().c_str(), "wb");
+    if (!file) return false;
+    const auto written = std::fwrite(pixels.data(), 1, pixels.size(), file);
+    const int closeResult = std::fclose(file);
+    return written == pixels.size() && closeResult == 0;
+}
+
+// The owner packet builder (render_packet_builder_21c990.cpp at 84f354ff0)
+// reads four UV bounds and four XY points, with an eight-byte point stride.
+struct MenuQuadGeometry {
+    std::array<int16_t, 4> uv;
+    std::array<std::array<int16_t, 2>, 4> xy;
+};
+
+std::optional<MenuQuadGeometry> ReadMenuQuad(const uint8_t* ram, const R5900Context* ctx) {
+    const auto uvAddress = getRegU32(ctx, 8);
+    const auto xyAddress = getRegU32(ctx, 9);
+    if (!uvAddress || uvAddress > PS2_RAM_SIZE - 8 ||
+        !xyAddress || xyAddress > PS2_RAM_SIZE - 28)
+        return std::nullopt;
+    MenuQuadGeometry geometry;
+    auto& [uv, xy] = geometry;
+    std::memcpy(uv.data(), ram + uvAddress, sizeof(uv));
+    for (size_t i = 0; i < xy.size(); ++i)
+        std::memcpy(xy[i].data(), ram + xyAddress + i * 8, sizeof(xy[i]));
+    return geometry;
+}
+
+void ComposeObservedMenuLayer(const uint8_t* ram, const R5900Context* ctx, uint64_t call) {
+    if (menuPanelWritten || menuIndices.empty() || getRegU32(ctx, 31) != 0x0025f108) return;
     const uint64_t tex = QuadTexture(ctx);
     const auto texture = static_cast<uint32_t>(tex & 0x3fffu);
     const auto format = static_cast<uint32_t>((tex >> 20) & 0x3fu);
@@ -91,37 +131,54 @@ void ComposeObservedMenuLayer(const R5900Context* ctx, uint64_t call) {
     const auto slot = (clut - paletteBase) / 4;
     if (slot >= menuPalettes.size() || !menuPalettes[slot]) return;
 
-    std::vector<uint8_t> pixels(menuWidth * menuHeight * 4);
-    if (!aoe2::renderer::PaintIndexedLayer(pixels, menuWidth, menuHeight,
-            {menuIndices, menuWidth, menuHeight, menuWidth}, *menuPalettes[slot], 0, 0))
+    const auto geometry = ReadMenuQuad(ram, ctx);
+    if (!geometry) return;
+    const auto& [uv, xy] = *geometry;
+    const auto [left, top] = xy[0];
+    const auto right = left + static_cast<int32_t>(menuIndexWidth);
+    const auto bottom = top + static_cast<int32_t>(menuIndexHeight);
+    if (uv[0] != 0 || uv[1] != 0 || uv[2] != static_cast<int32_t>(menuIndexWidth) || uv[3] != static_cast<int32_t>(menuIndexHeight) ||
+        xy[1][0] != right || xy[1][1] != top || xy[2][0] != left || xy[2][1] != bottom ||
+        xy[3][0] != right || xy[3][1] != bottom)
         return;
-    const auto path = PS2Runtime::getIoPaths().elfDirectory / "logs" / "native-menu-layer-640x448.rgba";
-    auto* file = std::fopen(path.string().c_str(), "wb");
-    if (!file) return;
-    const auto written = std::fwrite(pixels.data(), 1, pixels.size(), file);
-    const int closeResult = std::fclose(file);
-    if (written == pixels.size() && closeResult == 0) {
+    const auto rgba = getRegU32(ctx, 7);
+    const aoe2::renderer::IndexedLayerView layer{menuIndices, menuIndexWidth, menuIndexHeight, menuIndexWidth};
+    if (!left && !top && menuIndexWidth == menuWidth && (rgba == 0x80808080 || rgba == 0x80404040)) {
+        const bool dimmed = rgba == 0x80404040;
+        if (menuLayerWritten && menuBackdropDimmed == dimmed) return;
+        auto palette = *menuPalettes[slot];
+        if (dimmed) {
+            for (auto& color : palette)
+                for (size_t i = 0; i < 3; ++i)
+                    color[i] /= 2;
+        }
+        menuBackdrop.assign(menuWidth * menuHeight * 4, 0);
+        if (!aoe2::renderer::PaintIndexedLayer(menuBackdrop, menuWidth, menuHeight, layer, palette, 0, 0))
+            return;
+        menuBackdropDimmed = dimmed;
+        if (menuLayerWritten || dimmed ||
+            !WriteMenuPreview("native-menu-layer-640x448.rgba", menuBackdrop))
+            return;
         menuLayerWritten = true;
         menuFirstQuad = call;
         std::clog << "[surface-trace] native layer composed upload=" << menuUploadCall
                   << " quad=" << call << " palette_slot=" << slot << '\n';
+    } else if (menuLayerWritten && menuBackdropDimmed && menuIndexWidth == panelWidth && rgba == 0x80808080) {
+        auto pixels = menuBackdrop;
+        if (aoe2::renderer::PaintIndexedLayer(pixels, menuWidth, menuHeight, layer, *menuPalettes[slot], left, top) &&
+            WriteMenuPreview("native-menu-panel-640x448.rgba", pixels)) {
+            menuPanelWritten = true;
+            std::clog << "[surface-trace] native panel composed upload=" << menuUploadCall
+                      << " quad=" << call << " palette_slot=" << slot << " xy=" << left << ',' << top << '\n';
+        }
     }
 }
 
-// The owner packet builder (render_packet_builder_21c990.cpp at 84f354ff0)
-// reads four UV bounds and four XY points, with an eight-byte point stride.
 void TraceMenuQuad(const uint8_t* ram, const R5900Context* ctx, uint64_t call) {
     if (!menuFirstQuad || call - menuFirstQuad >= menuQuadTraceLimit) return;
-    const auto uvAddress = getRegU32(ctx, 8);
-    const auto xyAddress = getRegU32(ctx, 9);
-    if (!uvAddress || uvAddress > PS2_RAM_SIZE - 8 ||
-        !xyAddress || xyAddress > PS2_RAM_SIZE - 28)
-        return;
-    std::array<int16_t, 4> uv;
-    std::array<std::array<int16_t, 2>, 4> xy;
-    std::memcpy(uv.data(), ram + uvAddress, sizeof(uv));
-    for (size_t i = 0; i < xy.size(); ++i)
-        std::memcpy(xy[i].data(), ram + xyAddress + i * 8, sizeof(xy[i]));
+    const auto geometry = ReadMenuQuad(ram, ctx);
+    if (!geometry) return;
+    const auto& [uv, xy] = *geometry;
     char line[240];
     const auto length = std::snprintf(line, sizeof(line),
         "[surface-trace] menu-quad call=%llu ra=%08x tex=%016llx rgba=%08x "
@@ -217,7 +274,7 @@ void ObserveSurface(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     if constexpr (Slot == 3)
         if (sampled) ObserveViewportSource(ram, ctx, call);
     if constexpr (Slot == 5) {
-        ComposeObservedMenuLayer(ctx, call);
+        ComposeObservedMenuLayer(ram, ctx, call);
         TraceMenuQuad(ram, ctx, call);
     }
     surfaceOriginals[Slot](ram, ctx, runtime);
