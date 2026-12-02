@@ -44,6 +44,13 @@ std::array<std::optional<MapPalette>, 32> menuPalettes;
 std::vector<uint8_t> menuIndices;
 uint64_t menuUploadCall = 0;
 bool menuLayerWritten = false;
+constexpr uint64_t menuQuadTraceLimit = 64;
+uint64_t menuFirstQuad = 0;
+
+uint64_t QuadTexture(const R5900Context* ctx) {
+    const auto upper = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 1));
+    return getRegU32(ctx, 5) | (uint64_t{upper} << 32);
+}
 
 void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call,
                        uint32_t width, uint32_t height, uint32_t format) {
@@ -74,7 +81,7 @@ void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t cal
 
 void ComposeObservedMenuLayer(const R5900Context* ctx, uint64_t call) {
     if (menuLayerWritten || menuIndices.empty()) return;
-    const uint64_t tex = getRegU32(ctx, 5) | (uint64_t{static_cast<uint32_t>(_mm_extract_epi32(ctx->r[5], 1))} << 32);
+    const uint64_t tex = QuadTexture(ctx);
     const auto texture = static_cast<uint32_t>(tex & 0x3fffu);
     const auto format = static_cast<uint32_t>((tex >> 20) & 0x3fu);
     const auto clut = static_cast<uint32_t>((tex >> 37) & 0x3fffu);
@@ -95,9 +102,36 @@ void ComposeObservedMenuLayer(const R5900Context* ctx, uint64_t call) {
     const int closeResult = std::fclose(file);
     if (written == pixels.size() && closeResult == 0) {
         menuLayerWritten = true;
+        menuFirstQuad = call;
         std::clog << "[surface-trace] native layer composed upload=" << menuUploadCall
                   << " quad=" << call << " palette_slot=" << slot << '\n';
     }
+}
+
+// The owner packet builder (render_packet_builder_21c990.cpp at 84f354ff0)
+// reads four UV bounds and four XY points, with an eight-byte point stride.
+void TraceMenuQuad(const uint8_t* ram, const R5900Context* ctx, uint64_t call) {
+    if (!menuFirstQuad || call - menuFirstQuad >= menuQuadTraceLimit) return;
+    const auto uvAddress = getRegU32(ctx, 8);
+    const auto xyAddress = getRegU32(ctx, 9);
+    if (!uvAddress || uvAddress > PS2_RAM_SIZE - 8 ||
+        !xyAddress || xyAddress > PS2_RAM_SIZE - 28)
+        return;
+    std::array<int16_t, 4> uv;
+    std::array<std::array<int16_t, 2>, 4> xy;
+    std::memcpy(uv.data(), ram + uvAddress, sizeof(uv));
+    for (size_t i = 0; i < xy.size(); ++i)
+        std::memcpy(xy[i].data(), ram + xyAddress + i * 8, sizeof(xy[i]));
+    char line[240];
+    const auto length = std::snprintf(line, sizeof(line),
+        "[surface-trace] menu-quad call=%llu ra=%08x tex=%016llx rgba=%08x "
+        "uv=(%d,%d,%d,%d) xy=(%d,%d)(%d,%d)(%d,%d)(%d,%d)\n",
+        static_cast<unsigned long long>(call), getRegU32(ctx, 31),
+        static_cast<unsigned long long>(QuadTexture(ctx)), getRegU32(ctx, 7),
+        uv[0], uv[1], uv[2], uv[3],
+        xy[0][0], xy[0][1], xy[1][0], xy[1][1], xy[2][0], xy[2][1], xy[3][0], xy[3][1]);
+    if (length > 0)
+        LogSink::DebugOut(line, std::min(static_cast<size_t>(length), sizeof(line) - 1));
 }
 
 void CaptureSurfaceUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call, bool sampled) {
@@ -182,8 +216,10 @@ void ObserveSurface(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
         CaptureSurfaceUpload(ram, ctx, call, sampled);
     if constexpr (Slot == 3)
         if (sampled) ObserveViewportSource(ram, ctx, call);
-    if constexpr (Slot == 5)
+    if constexpr (Slot == 5) {
         ComposeObservedMenuLayer(ctx, call);
+        TraceMenuQuad(ram, ctx, call);
+    }
     surfaceOriginals[Slot](ram, ctx, runtime);
 }
 
