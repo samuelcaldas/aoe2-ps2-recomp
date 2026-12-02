@@ -13,6 +13,15 @@ struct RgbaFrameView {
     std::span<const uint8_t> pixels;
     uint32_t width, height, strideBytes;
 };
+struct IndexedLayerView {
+    std::span<const uint8_t> indices;
+    uint32_t width, height, pitch;
+};
+
+// Blit a KCET indexed layer using the palette's 0..128 alpha into a clipped RGBA target.
+bool PaintIndexedLayer(std::span<uint8_t> output, uint32_t outputWidth, uint32_t outputHeight,
+                       IndexedLayerView layer, const MapPalette& palette, int32_t left, int32_t top) noexcept;
+
 struct MapFrameSnapshot {
     uint32_t width, height, pitch;
     std::vector<uint8_t> indices;

@@ -70,6 +70,24 @@ void resize_and_validation() {
     map.layout.hud = MapViewLayout::ForOutput(640, 448).hud;
     rejects([&] { MapViewCompositor::Compose(legacy, map); });
 }
+void indexed_layers_clip_and_preserve_order() {
+    std::vector<uint8_t> output(3 * 2 * 4, 0);
+    MapPalette palette{};
+    palette[1] = {200, 0, 0, 128};
+    palette[2] = {0, 200, 0, 64};
+    const std::array<uint8_t, 7> background{0, 1, 1, 255, 0, 1, 1};
+    check(PaintIndexedLayer(output, 3, 2, {background, 3, 2, 4}, palette, -1, 0));
+    check(output[0] == 200 && output[4] == 200 && output[8] == 0);
+    check(output[12] == 200 && output[16] == 200 && output[20] == 0);
+    const std::array<uint8_t, 2> overlay{2, 2};
+    check(PaintIndexedLayer(output, 3, 2, {overlay, 2, 1, 2}, palette, 1, 1));
+    check(output[16] == 100 && output[17] == 100 && output[19] == 255);
+    check(output[20] == 0 && output[21] == 100 && output[23] == 128);
+    const auto reference = output;
+    check(!PaintIndexedLayer(output, 3, 2, {background, 3, 2, 5}, palette, 0, 0));
+    check(PaintIndexedLayer(output, 3, 2, {overlay, 2, 1, 2}, palette, INT32_MIN, 0));
+    check(output == reference);
+}
 void ui_composition_tests() {
     std::vector<uint8_t> ui_pixels(640 * 448 * 4, 0);
     for (uint32_t y = 0; y < 448; ++y) {
@@ -124,4 +142,4 @@ void ui_composition_tests() {
     check(!MapViewCompositor::TryComposeUi(ui_view, 1280, 300).has_value());
 }
 }
-int main() { native_pixels(); resize_and_validation(); ui_composition_tests(); return failures == 0 ? 0 : 1; }
+int main() { native_pixels(); resize_and_validation(); ui_composition_tests(); indexed_layers_clip_and_preserve_order(); return failures == 0 ? 0 : 1; }

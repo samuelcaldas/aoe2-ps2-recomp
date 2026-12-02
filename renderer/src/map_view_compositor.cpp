@@ -42,14 +42,9 @@ void ValidateMap(const MapFrameSnapshot& snapshot) {
     if (snapshot.pitch < snapshot.width || snapshot.indices.size() < uint64_t{snapshot.pitch} * snapshot.height)
         throw std::invalid_argument("indexed map storage is truncated");
 }
-void PaintMapRow(std::vector<uint8_t>& output, const MapFrameSnapshot& frame, uint32_t row) {
-    const auto width = static_cast<uint32_t>(frame.layout.output.width);
-    const auto top = static_cast<uint32_t>(frame.layout.map.y);
-    const auto left = static_cast<uint32_t>(frame.layout.map.x);
-    uint8_t* destination = output.data() + (uint64_t{row + top} * width + left) * 4;
-    const uint8_t* source = frame.indices.data() + uint64_t{row} * frame.pitch;
-    for (uint32_t column = 0; column < frame.width; ++column) {
-        const auto& foreground = frame.palette[source[column]];
+void PaintIndexedRow(uint8_t* destination, const uint8_t* source, uint32_t width, const MapPalette& palette) {
+    for (uint32_t column = 0; column < width; ++column) {
+        const auto& foreground = palette[source[column]];
         uint8_t* pixel = destination + column * 4;
         // Palette alpha comes from GS 0..128 values. The GS CPU presenter
         // converts that range to host RGBA with min(255, alpha * 2); preserve
@@ -69,8 +64,10 @@ void PaintMapRow(std::vector<uint8_t>& output, const MapFrameSnapshot& frame, ui
     }
 }
 void PaintMap(std::vector<uint8_t>& output, const MapFrameSnapshot& snapshot) {
-    for (uint32_t row = 0; row < snapshot.height; ++row)
-        PaintMapRow(output, snapshot, row);
+    PaintIndexedLayer(output, static_cast<uint32_t>(snapshot.layout.output.width),
+                      static_cast<uint32_t>(snapshot.layout.output.height),
+                      {snapshot.indices, snapshot.width, snapshot.height, snapshot.pitch}, snapshot.palette,
+                      static_cast<int32_t>(snapshot.layout.map.x), static_cast<int32_t>(snapshot.layout.map.y));
 }
 struct HudPainter {
     RgbaFrameView legacy;
@@ -159,6 +156,27 @@ bool ValidateMapNoThrow(const MapFrameSnapshot& snapshot) noexcept {
     return true;
 }
 }
+bool PaintIndexedLayer(std::span<uint8_t> output, uint32_t outputWidth, uint32_t outputHeight,
+                       IndexedLayerView layer, const MapPalette& palette, int32_t left, int32_t top) noexcept {
+    if (!outputWidth || !outputHeight || !layer.width || !layer.height || layer.pitch < layer.width ||
+        uint64_t{outputWidth} * outputHeight > output.size() / 4 ||
+        uint64_t{layer.pitch} * (layer.height - 1u) + layer.width > layer.indices.size())
+        return false;
+
+    const int64_t x0 = std::max<int64_t>(0, left);
+    const int64_t y0 = std::max<int64_t>(0, top);
+    const int64_t x1 = std::min<int64_t>(outputWidth, int64_t{left} + layer.width);
+    const int64_t y1 = std::min<int64_t>(outputHeight, int64_t{top} + layer.height);
+    if (x0 >= x1 || y0 >= y1) return true;
+    for (int64_t y = y0; y < y1; ++y) {
+        const auto destinationOffset = (static_cast<uint64_t>(y) * outputWidth + static_cast<uint64_t>(x0)) * 4;
+        const auto sourceOffset = static_cast<uint64_t>(y - top) * layer.pitch + static_cast<uint64_t>(x0 - left);
+        PaintIndexedRow(output.data() + destinationOffset, layer.indices.data() + sourceOffset,
+                        static_cast<uint32_t>(x1 - x0), palette);
+    }
+    return true;
+}
+
 std::optional<ComposedMapFrame> MapViewCompositor::TryCompose(RgbaFrameView legacy, const MapFrameSnapshot& snapshot) noexcept {
     if (!ValidateLegacyNoThrow(legacy) || !ValidateMapNoThrow(snapshot))
         return std::nullopt;

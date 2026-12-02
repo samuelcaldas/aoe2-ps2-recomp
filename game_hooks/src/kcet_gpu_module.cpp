@@ -23,8 +23,8 @@ constexpr std::array<PS2Runtime::RecompiledFunction, 7> observers{
 
 // ABI verified against the owner decompilation (samuelcaldas/age-of-empires-2-decomp,
 // commit 84f354ff0, render_helper_21df50.cpp). This observes pixels before DMA packing or GS access.
-constexpr std::array<uint32_t, 3> surfaceEntries{0x0021df50, 0x0021cfb0, 0x00388010};
-constexpr std::array<const char*, 3> surfaceNames{"upload", "quad", "submit"};
+constexpr std::array<uint32_t, 5> surfaceEntries{0x0021df50, 0x0021cfb0, 0x00388010, 0x0021a960, 0x0021b560};
+constexpr std::array<const char*, 5> surfaceNames{"upload", "quad", "submit", "viewport", "logical-palette"};
 std::array<PS2Runtime::RecompiledFunction, surfaceEntries.size()> surfaceOriginals{};
 std::array<uint64_t, surfaceEntries.size()> surfaceCalls{};
 uint32_t surfaceDumps = 0;
@@ -73,6 +73,26 @@ void CaptureSurfaceUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t 
         std::clog << "[surface-trace] captured " << fileName << '\n';
 }
 
+// Viewport and palette fields verified in the owner decompilation at 84f354ff0,
+// render_viewport_21a960.cpp, render_viewport_21a680.cpp and render_palette_helper_21b440.cpp.
+void ObserveViewportSource(const uint8_t* ram, const R5900Context* ctx, uint64_t call) {
+    const auto source = getRegU32(ctx, 6);
+    if (!source || source > PS2_RAM_SIZE - 0x9cu) return;
+    const auto word = [&](uint32_t offset) {
+        uint32_t value;
+        std::memcpy(&value, ram + source + offset, sizeof(value));
+        return value;
+    };
+    char line[256];
+    const auto length = std::snprintf(line, sizeof(line),
+        "[surface-trace] viewport source call=%llu view=%08x format=%x size=%ux%u pitch=%u "
+        "pixels=%08x palette=%08x flags=%x\n",
+        static_cast<unsigned long long>(call), source, word(0x1c), word(0x3c), word(0x38),
+        word(0x40), word(0x54), word(0x14), word(0x98));
+    if (length > 0)
+        LogSink::DebugOut(line, std::min(static_cast<size_t>(length), sizeof(line) - 1));
+}
+
 template<size_t Slot>
 void ObserveSurface(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     const auto call = ++surfaceCalls[Slot];
@@ -89,13 +109,15 @@ void ObserveSurface(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     }
     if constexpr (Slot == 0)
         CaptureSurfaceUpload(ram, ctx, call, sampled);
+    if constexpr (Slot == 3)
+        if (sampled) ObserveViewportSource(ram, ctx, call);
     surfaceOriginals[Slot](ram, ctx, runtime);
 }
 
 void InstallSurfaceTrace(PS2Runtime& runtime) {
     if (!RuntimeSettings::Get("AOE2_SURFACE_TRACE")) return;
     constexpr std::array<PS2Runtime::RecompiledFunction, surfaceEntries.size()> wrappers{
-        ObserveSurface<0>, ObserveSurface<1>, ObserveSurface<2>};
+        ObserveSurface<0>, ObserveSurface<1>, ObserveSurface<2>, ObserveSurface<3>, ObserveSurface<4>};
     size_t installed = 0;
     for (size_t i = 0; i < surfaceEntries.size(); ++i) {
         surfaceOriginals[i] = runtime.lookupFunction(surfaceEntries[i]);
