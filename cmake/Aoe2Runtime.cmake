@@ -32,6 +32,9 @@ endif()
 if(AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT)
     target_compile_definitions(ps2_runtime PUBLIC AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=1)
 endif()
+if(AOE2_SWITCH_DEKO3D_GS)
+    target_compile_definitions(ps2_runtime PUBLIC PS2X_GS_DEKO3D=1)
+endif()
 
 if(NINTENDO_SWITCH)
     target_include_directories(ps2_runtime PUBLIC
