@@ -69,6 +69,7 @@ add_library(aoe2_interfaces STATIC
     renderer/src/gles_shape_atlas.cpp
     renderer/src/gles_map_renderer.cpp
     renderer/src/slp_frame_decoder.cpp
+    renderer/src/map_generation_assembler.cpp
     game_hooks/src/map_view_config.cpp
     game_hooks/src/map_view_state.cpp
     input/src/hud_inverse_mapper.cpp
@@ -426,6 +427,9 @@ set_tests_properties(gles_map_renderer PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(aoe2_slp_frame_decoder_tests tests/cpp/slp_frame_decoder_tests.cpp)
 target_link_libraries(aoe2_slp_frame_decoder_tests PRIVATE aoe2_interfaces)
 add_test(NAME slp_frame_decoder COMMAND aoe2_slp_frame_decoder_tests)
+add_executable(aoe2_map_generation_assembler_tests tests/cpp/map_generation_assembler_tests.cpp)
+target_link_libraries(aoe2_map_generation_assembler_tests PRIVATE aoe2_interfaces)
+add_test(NAME map_generation_assembler COMMAND aoe2_map_generation_assembler_tests)
 
 add_executable(aoe2_asset_resolver_tests tests/cpp/asset_resolver_tests.cpp)
 target_link_libraries(aoe2_asset_resolver_tests PRIVATE aoe2_interfaces)
