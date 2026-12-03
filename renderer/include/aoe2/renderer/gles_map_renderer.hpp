@@ -53,6 +53,8 @@ public:
     /// Copies the target's indices (row-major, row 0 = list row 0) into out.
     bool ReadIndices(std::span<uint8_t> out) const;
     uint32_t TargetTexture() const noexcept { return target_texture_; }
+    uint32_t TargetWidth() const noexcept { return width_; }
+    uint32_t TargetHeight() const noexcept { return height_; }
     void Teardown();
 
 private:

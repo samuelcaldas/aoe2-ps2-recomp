@@ -6,6 +6,7 @@
 #include <aoe2/game_hooks/map_gpu_capture.hpp>
 
 #include "game_overrides.h"
+#include "map_view_module_private.hpp"
 #include "ps2_runtime.h"
 #include "runtime/runtime_settings.h"
 
@@ -108,6 +109,10 @@ std::optional<Surface> ReadSurface(const uint8_t* ram) {
     while (surface.height < kMaxExtent &&
            Word(ram, kRowPointers + surface.height * 4) == first + uint64_t(surface.pitch) * surface.height)
         ++surface.height;
+    // The row table runs on into guard rows; the map's visible height bounds the surface.
+    const auto layout = map_view::ActiveLayout();
+    if (!layout) return std::nullopt;
+    surface.height = std::min(surface.height, uint32_t(layout->map.height));
     if (first + uint64_t(surface.pitch) * surface.height > kGuestRam) return std::nullopt;
     return surface;
 }

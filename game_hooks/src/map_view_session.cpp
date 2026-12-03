@@ -2,6 +2,7 @@
 #include "map_view_module_private.hpp"
 #include <aoe2/renderer/map_view_compositor.hpp>
 #include "ps2_runtime.h"
+#include "map_gpu_present.hpp"
 #include <exception>
 #include <iostream>
 #if defined(__SWITCH__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
@@ -50,6 +51,13 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
             for (size_t i = 0; i < 256; ++i)
                 for (size_t c = 0; c < 4; ++c) frame.palette[i][c] = map_snap->palette[i * 4 + c];
 
+            if (ui_view) {
+                if (auto gpu = map_gpu::ComposeNativeFrame(*map_snap, *ui_view)) {
+                    if (!map_view::PublishComposedLayout(runtime, &*map_snap))
+                        throw std::runtime_error("native map frame composition failed");
+                    return gpu;
+                }
+            }
             std::optional<renderer::ComposedMapFrame> composed;
             if (ui_view) {
                 composed = renderer::MapViewCompositor::TryCompose(*ui_view, frame);
