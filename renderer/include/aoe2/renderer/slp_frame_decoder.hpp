@@ -12,13 +12,18 @@
 
 namespace aoe2::renderer {
 
-/// Where a relocated frame lives in guest memory: per-row outline edges (u16 left,
-/// u16 right; left 0x8000 = empty row) and per-row absolute command pointers.
+/// A frame as the guest span loop 0x17E350 addresses it (read from its MIPS, gp 0x4EA7C0):
+/// a0 = frame base, t2 = outline table offset (2 bytes per row: u8 left, u8 right),
+/// t1 = command table offset (one entry per row of D_004E3088 = 2 or 4 bytes, an
+/// offset from the frame base plus D_004E3084 (gp-0x773C), the stream bias set by 0x1820C0).
 struct SlpFrameLocation {
     uint32_t width = 0;
     uint32_t height = 0;
-    uint32_t outline_table = 0;   // guest address of height * {u16 left, u16 right}
-    uint32_t command_table = 0;   // guest address of height * u32 command pointer
+    uint32_t base = 0;                 // a0
+    uint32_t outline_offset = 0;       // t2
+    uint32_t command_offset = 0;       // t1
+    uint32_t command_entry_size = 4;   // D_004E3088: 2 (u16) or 4 (u32)
+    uint32_t stream_bias = 0;          // D_004E3084 (0x1820C0), added to every row offset
 };
 
 struct DecodedSlpFrame {

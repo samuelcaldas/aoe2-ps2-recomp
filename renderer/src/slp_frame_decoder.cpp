@@ -6,7 +6,6 @@
 namespace aoe2::renderer {
 namespace {
 
-constexpr uint16_t kEmptyRow = 0x8000;
 constexpr uint32_t kMaxRowCommands = 4096;  // guards against runaway streams
 
 class GuestReader {
@@ -101,18 +100,29 @@ private:
 
 }  // namespace
 
+namespace {
+
+uint32_t RowStream(const GuestReader& reader, const SlpFrameLocation& location, uint32_t row) {
+    const uint32_t entry = location.base + location.command_offset + row * location.command_entry_size;
+    const uint32_t offset = location.command_entry_size == 2 ? reader.Half(entry) : reader.Word(entry);
+    return location.base + location.stream_bias + offset;
+}
+
+}  // namespace
+
 DecodedSlpFrame DecodeSlpFrame(std::span<const uint8_t> memory, const SlpFrameLocation& location) {
     if (location.width == 0 || location.height == 0 || location.width > 4096 || location.height > 4096)
         throw std::invalid_argument("slp: invalid frame extent");
+    if (location.command_entry_size != 2 && location.command_entry_size != 4)
+        throw std::invalid_argument("slp: command entry size must be 2 or 4");
     const GuestReader reader(memory);
     const size_t texels = size_t(location.width) * location.height;
     std::vector<uint8_t> indices(texels, 0);
     std::vector<TexelClass> classes(texels, TexelClass::Transparent);
     uint32_t unsupported = 0;
     for (uint32_t row = 0; row < location.height; ++row) {
-        const uint16_t left = reader.Half(location.outline_table + row * 4);
-        if (left == kEmptyRow) continue;
-        const uint32_t cursor = reader.Word(location.command_table + row * 4);
+        const uint8_t left = reader.Byte(location.base + location.outline_offset + row * 2);
+        const uint32_t cursor = RowStream(reader, location, row);
         RowDecoder decoder(reader, cursor, row * location.width, location.width, indices, classes);
         unsupported += decoder.Run(left);
     }

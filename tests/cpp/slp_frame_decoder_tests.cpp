@@ -19,28 +19,34 @@ int g_failures = 0;
         }                                                                      \
     } while (0)
 
-// Builds guest memory holding one frame: outline table at 0x10, command table at 0x40,
-// row streams from 0x80.
+// Builds guest memory holding one frame at base 0x8: outline table at +0x10 (2 bytes per
+// row), command table at +0x40 (entry_size bytes per row, offsets from base), streams after.
 struct FrameBuilder {
     std::vector<uint8_t> memory = std::vector<uint8_t>(0x200, 0xCC);
     uint32_t width;
+    uint32_t entry_size;
+    uint32_t bias;
     uint32_t next_stream = 0x80;
     uint32_t row = 0;
+    static constexpr uint32_t kBase = 0x8;
 
-    explicit FrameBuilder(uint32_t w) : width(w) {}
+    explicit FrameBuilder(uint32_t w, uint32_t entry = 4, uint32_t stream_bias = 0)
+        : width(w), entry_size(entry), bias(stream_bias) {}
 
     void PutHalf(uint32_t at, uint16_t v) { memory[at] = uint8_t(v); memory[at + 1] = uint8_t(v >> 8); }
     void PutWord(uint32_t at, uint32_t v) { PutHalf(at, uint16_t(v)); PutHalf(at + 2, uint16_t(v >> 16)); }
 
-    void Row(uint16_t left, std::vector<uint8_t> stream) {
-        PutHalf(0x10 + row * 4, left);
-        PutHalf(0x12 + row * 4, 0);
-        PutWord(0x40 + row * 4, next_stream);
+    void Row(uint8_t left, std::vector<uint8_t> stream) {
+        memory[kBase + 0x10 + row * 2] = left;
+        memory[kBase + 0x11 + row * 2] = 0;
+        const uint32_t offset = next_stream - kBase - bias;
+        if (entry_size == 2) PutHalf(kBase + 0x40 + row * 2, uint16_t(offset));
+        else PutWord(kBase + 0x40 + row * 4, offset);
         for (uint8_t b : stream) memory[next_stream++] = b;
         ++row;
     }
 
-    DecodedSlpFrame Decode() { return DecodeSlpFrame(memory, {width, row, 0x10, 0x40}); }
+    DecodedSlpFrame Decode() { return DecodeSlpFrame(memory, {width, row, kBase, 0x10, 0x40, entry_size, bias}); }
 };
 
 constexpr TexelClass T = TexelClass::Transparent, O = TexelClass::Opaque, P = TexelClass::PlayerColor,
@@ -57,7 +63,7 @@ void TestBasicCommands() {
     FrameBuilder f(8);
     f.Row(1, {0x08, 10, 20, 0x05, 0x27, 30, 0x0F});        // left 1, copy 2, skip 1, fill 2 x 30
     f.Row(0, {0x26, 1, 2, 0x1A, 9, 0x2B, 0x0F});          // player copy 2, player fill 1, shadow 2
-    f.Row(0x8000, {});                                     // empty row
+    f.Row(0, {0x0F});                                      // empty row
     f.Row(2, {0x4E, 0x5E, 2, 0x0F});                       // outline 1, outline span 2
     const DecodedSlpFrame d = f.Decode();
     CHECK(d.unsupported_commands == 0);
@@ -82,6 +88,15 @@ void TestExtendedCountsAndBigCommands() {
     CHECK(d.image->ClassAt(259, 0) == O && d.image->IndexAt(262, 0) == 5 && d.image->ClassAt(263, 0) == T);
 }
 
+void TestShortEntriesAndBias() {
+    FrameBuilder f(4, 2, 0x20);
+    f.Row(1, {0x08, 3, 4, 0x0F});
+    f.Row(0, {0x07, 0x02, 6, 0x0F});  // fill, count 2 from the next byte, color 6
+    const DecodedSlpFrame d = f.Decode();
+    CheckRow(*d.image, 0, {T, O, O, T}, {0, 3, 4, 0});
+    CheckRow(*d.image, 1, {O, O, T, T}, {6, 6, 0, 0});
+}
+
 void TestMalformedRowsThrow() {
     bool threw = false;
     FrameBuilder overrun(2);
@@ -92,12 +107,15 @@ void TestMalformedRowsThrow() {
     threw = false;
     FrameBuilder outside(4);
     outside.Row(0, {0x0F});
-    outside.PutWord(0x40, 0x10000);  // command pointer outside memory
+    outside.PutWord(FrameBuilder::kBase + 0x40, 0x10000);  // command offset outside memory
     try { outside.Decode(); } catch (const std::out_of_range&) { threw = true; }
     CHECK(threw);
 
     threw = false;
-    try { DecodeSlpFrame(std::vector<uint8_t>(16), {0, 1, 0, 0}); } catch (const std::invalid_argument&) { threw = true; }
+    try { DecodeSlpFrame(std::vector<uint8_t>(16), {0, 1, 0, 0, 0, 4, 0}); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+    threw = false;
+    try { DecodeSlpFrame(std::vector<uint8_t>(16), {1, 1, 0, 0, 0, 3, 0}); } catch (const std::invalid_argument&) { threw = true; }
     CHECK(threw);
 }
 
@@ -106,6 +124,7 @@ void TestMalformedRowsThrow() {
 int main() {
     TestBasicCommands();
     TestExtendedCountsAndBigCommands();
+    TestShortEntriesAndBias();
     TestMalformedRowsThrow();
     if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }
     std::cout << "slp_frame_decoder: all tests passed\n";
