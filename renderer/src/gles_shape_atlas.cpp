@@ -4,6 +4,8 @@
 
 #if defined(__SWITCH__) || defined(AOE2_HAS_GLES)
 #include <GLES2/gl2.h>
+
+#include "gles_functions.hpp"
 #define AOE2_MAP_GL 1
 #endif
 

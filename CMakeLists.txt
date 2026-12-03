@@ -67,6 +67,7 @@ add_library(aoe2_interfaces STATIC
     renderer/src/map_view_compositor.cpp
     renderer/src/map_draw_list.cpp
     renderer/src/gles_shape_atlas.cpp
+    renderer/src/gles_functions.cpp
     renderer/src/gles_map_renderer.cpp
     renderer/src/slp_frame_decoder.cpp
     renderer/src/map_generation_assembler.cpp

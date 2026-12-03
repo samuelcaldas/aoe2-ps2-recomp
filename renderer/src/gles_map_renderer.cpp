@@ -5,6 +5,8 @@
 
 #if defined(__SWITCH__) || defined(AOE2_HAS_GLES)
 #include <GLES2/gl2.h>
+
+#include "gles_functions.hpp"
 #define AOE2_MAP_GL 1
 #endif
 
@@ -147,6 +149,7 @@ private:
 
 bool GlesMapRenderer::Initialize() {
     if (program_) return true;
+    if (!gl::LoadFunctions()) return false;
     const GlStateGuard guard;
     const GLuint vertex = Compile(GL_VERTEX_SHADER, kVertex);
     const GLuint fragment = Compile(GL_FRAGMENT_SHADER, kFragment);
