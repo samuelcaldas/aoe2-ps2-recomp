@@ -13,6 +13,7 @@
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "runtime/runtime_settings.h"
+#include "map_shadow_internal.hpp"
 
 #include <aoe2/renderer/map_draw_list.hpp>
 #include <aoe2/renderer/slp_frame_decoder.hpp>
@@ -167,12 +168,30 @@ void Report(const ShadowStats& s) {
               << " not_returned=" << s.not_returned << '\n';
 }
 
+// Hands the decoded draw to the generation shadow (surface coordinates, emission order).
+void RecordForGeneration(const uint8_t* ram, const DrawCall& call, const ClipRect& rect, uint32_t pitch,
+                         std::shared_ptr<const aoe2::renderer::IndexedImage> image, const std::vector<uint8_t>& before) {
+    aoe2::game_hooks::map_shadow::CapturedDraw draw;
+    draw.pitch = pitch;
+    draw.surface_base = Word(ram, kRowPointers + uint32_t(rect.top) * 4) - uint32_t(rect.top) * pitch;
+    draw.image = std::move(image);
+    draw.command.x = call.x;
+    draw.command.y = call.y;
+    draw.command.mirror = (call.flags & 2u) != 0;
+    draw.command.clip = call.clip;
+    draw.rect = rect;
+    draw.before = before;
+    aoe2::game_hooks::map_shadow::RecordDraw(std::move(draw));
+}
+
 // Caller holds g_mutex.
-void CompareCall(const uint8_t* ram, const DrawCall& call, const ClipRect& rect, const std::vector<uint8_t>& before) {
+void CompareCall(const uint8_t* ram, const DrawCall& call, const ClipRect& rect, uint32_t pitch,
+                 const std::vector<uint8_t>& before) {
     try {
         const auto decoded = DecodeSlpFrame(std::span<const uint8_t>(ram, kGuestRam), call.frame);
         g_stats.unsupported_commands += decoded.unsupported_commands;
         Compare(before, CopyRect(ram, rect), ReferenceAfter(call, rect, decoded.image, before), g_stats);
+        RecordForGeneration(ram, call, rect, pitch, decoded.image, before);
     } catch (const std::exception&) {
         ++g_stats.decode_failures;
     }
@@ -183,12 +202,14 @@ void ShadowSpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     ClipRect rect;
     std::vector<uint8_t> before;
     bool comparable = false, indexed = true;
+    uint32_t pitch = 0;
     const uint32_t return_address = getRegU32(ctx, 31);
     try {
         call = ReadCall(ram, ctx);
         rect = Touched(call);
         comparable = !rect.Empty();
-        indexed = !comparable || IndexedPitch(ram, rect) != 0;
+        pitch = comparable ? IndexedPitch(ram, rect) : 0;
+        indexed = !comparable || pitch != 0;
         comparable = comparable && indexed;
         if (comparable) before = CopyRect(ram, rect);
     } catch (const std::exception&) {
@@ -203,7 +224,7 @@ void ShadowSpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     // A pc other than the caller's return address means the original yielded or
     // tail-dispatched before finishing: its pixels would be a partial capture.
     if (ctx->pc != return_address) { ++g_stats.not_returned; comparable = false; }
-    if (comparable) CompareCall(ram, call, rect, before);
+    if (comparable) CompareCall(ram, call, rect, pitch, before);
     else ++g_stats.skipped_draws;
     if (g_stats.draws % kReportEvery == 0) Report(g_stats);  // every call counts, compared or not
 }
