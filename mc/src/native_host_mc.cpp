@@ -190,10 +190,13 @@ void NativeHostMemoryCard::SceMcGetInfo(int32_t port, int32_t slot, uint32_t typ
     std::filesystem::create_directories(p.root_path, ec);
 
     if (type_ptr != 0) memory.Store32(type_ptr, kMcTypePs2);
-    if (free_ptr != 0) memory.Store32(free_ptr, kMcFreeClusters);
+    if (free_ptr != 0) memory.Store32(free_ptr, p.formatted ? kMcFreeClusters : 0);
     if (formatted_ptr != 0) memory.Store32(formatted_ptr, p.formatted ? kMcFormatted : 0);
 
-    SetCommandResult(kMcCmdGetInfo, p.formatted ? kMcFormatted : 0);
+    // sceMcGetInfo reports card format through formatted_ptr. The matching
+    // sceMcSync result is an operation status: success is 0, while an
+    // unformatted card returns kMcResultNoFormat (-2).
+    SetCommandResult(kMcCmdGetInfo, p.formatted ? kMcResultSucceed : kMcResultNoFormat);
 }
 
 void NativeHostMemoryCard::SceMcOpen(int32_t port, int32_t slot, const std::string& path, uint32_t flags,
