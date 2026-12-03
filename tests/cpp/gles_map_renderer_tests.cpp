@@ -2,6 +2,8 @@
 #include <aoe2/renderer/gles_context.hpp>
 #include <aoe2/renderer/gles_map_renderer.hpp>
 
+#include <GLES2/gl2.h>
+
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -81,6 +83,28 @@ void TestRandomListsMatchReference(GlesMapRenderer& renderer) {
     }
 }
 
+// The presenter shares the context: Render must leave its viewport, scissor and blend as found.
+void TestRestoresCallerState(GlesMapRenderer& renderer) {
+    glViewport(3, 4, 50, 60);
+    glEnable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    MapDrawList list(1, 16, 16);
+    MapDrawCommand fill;
+    fill.kind = DrawKind::Fill;
+    fill.clip = {0, 0, 16, 16};
+    list.Append(fill);
+    list.Seal();
+    CHECK(renderer.Render(list));
+    std::vector<uint8_t> out(16 * 16);
+    CHECK(renderer.ReadIndices(out));
+    GLint viewport[4]{}, framebuffer = -1;
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    CHECK(viewport[0] == 3 && viewport[1] == 4 && viewport[2] == 50 && viewport[3] == 60);
+    CHECK(framebuffer == 0 && glIsEnabled(GL_BLEND) && !glIsEnabled(GL_SCISSOR_TEST));
+    glDisable(GL_BLEND);
+}
+
 void TestRejectsUnsealed(GlesMapRenderer& renderer) {
     MapDrawList list(1, 8, 8);
     CHECK(!renderer.Render(list));
@@ -97,6 +121,7 @@ int main() {
     GlesMapRenderer renderer;
     CHECK(renderer.Initialize());
     TestRandomListsMatchReference(renderer);
+    TestRestoresCallerState(renderer);
     TestRejectsUnsealed(renderer);
     renderer.Teardown();
     if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }
