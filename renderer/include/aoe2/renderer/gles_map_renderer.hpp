@@ -10,6 +10,7 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <vector>
 
 namespace aoe2::renderer {
 
@@ -55,8 +56,28 @@ public:
     void Teardown();
 
 private:
+    // Indices into uniforms_, in kUniformNames order (gles_map_renderer.cpp).
+    enum Uniform : size_t {
+        kSize, kTex, kDst, kLut, kRegion, kPlayer, kUseRegion, kHasLut, kOutlineMask, kOutlineColor, kMasked,
+        kFillMode, kFillIndex, kKeep0, kKeep1, kKeep2, kKeep3, kForce0, kForce1, kForce2, kForce3, kUniformCount
+    };
+    struct RegionTexture {
+        uint32_t texture = 0;
+        std::weak_ptr<const std::vector<uint8_t>> source;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
     bool EnsureTarget(uint32_t width, uint32_t height);
     void DrawShape(const MapDrawCommand& command, const MapDrawList& list);
+    void DrawFill(const MapDrawCommand& command);
+    void DrawQuad(float x0, float y0, float x1, float y1, bool mirror);
+    void SetCommandUniforms(const MapDrawCommand& command, bool has_lut);
+    void SnapshotDestination(const ClipRect& area);
+    bool BindLut(LutId id);
+    void BindRegion(RegionId id);
+    void UploadResources(const MapDrawList& list);
+    static uint32_t NewTexture(uint32_t format, int32_t width, int32_t height, const void* data);
 
     ShapeTextureCache cache_;
     uint32_t program_ = 0;
@@ -65,9 +86,10 @@ private:
     uint32_t vertex_buffer_ = 0;
     uint32_t width_ = 0;
     uint32_t height_ = 0;
-    int32_t size_location_ = -1;
-    int32_t player_location_ = -1;
-    int32_t texture_location_ = -1;
+    uint32_t scratch_texture_ = 0;
+    int32_t uniforms_[kUniformCount] = {};
+    std::unordered_map<LutId, uint32_t> lut_textures_;
+    std::unordered_map<RegionId, RegionTexture> region_textures_;
 };
 
 }  // namespace aoe2::renderer

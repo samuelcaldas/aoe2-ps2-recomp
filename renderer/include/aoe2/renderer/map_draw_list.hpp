@@ -34,13 +34,16 @@ public:
     uint32_t Height() const noexcept { return height_; }
     uint8_t IndexAt(uint32_t x, uint32_t y) const noexcept { return indices_[y * width_ + x]; }
     TexelClass ClassAt(uint32_t x, uint32_t y) const noexcept { return classes_[y * width_ + x]; }
-    bool HasClass(TexelClass texel_class) const noexcept;
+    bool HasClass(TexelClass texel_class) const noexcept {
+        return (class_mask_ >> uint8_t(texel_class)) & 1u;
+    }
 
 private:
     uint32_t width_;
     uint32_t height_;
     std::vector<uint8_t> indices_;
     std::vector<TexelClass> classes_;
+    uint32_t class_mask_ = 0;  // bit per TexelClass present
 };
 
 struct ClipRect {

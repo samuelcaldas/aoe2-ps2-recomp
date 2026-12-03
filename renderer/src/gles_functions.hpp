@@ -17,6 +17,9 @@
     X(PFNGLBUFFERDATAPROC, glBufferData) \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
     X(PFNGLCLEARPROC, glClear) \
+    X(PFNGLCOPYTEXSUBIMAGE2DPROC, glCopyTexSubImage2D) \
+    X(PFNGLTEXSUBIMAGE2DPROC, glTexSubImage2D) \
+    X(PFNGLUNIFORM4FPROC, glUniform4f) \
     X(PFNGLCLEARCOLORPROC, glClearColor) \
     X(PFNGLCOMPILESHADERPROC, glCompileShader) \
     X(PFNGLCREATEPROGRAMPROC, glCreateProgram) \
@@ -74,6 +77,9 @@ bool LoadFunctions();
 }  // namespace aoe2::renderer::gl
 
 #if !defined(AOE2_GL_NO_REMAP)
+#define glCopyTexSubImage2D ::aoe2::renderer::gl::Functions().glCopyTexSubImage2D
+#define glTexSubImage2D ::aoe2::renderer::gl::Functions().glTexSubImage2D
+#define glUniform4f ::aoe2::renderer::gl::Functions().glUniform4f
 #define glActiveTexture ::aoe2::renderer::gl::Functions().glActiveTexture
 #define glAttachShader ::aoe2::renderer::gl::Functions().glAttachShader
 #define glBindAttribLocation ::aoe2::renderer::gl::Functions().glBindAttribLocation

@@ -64,7 +64,7 @@ void PaintTexel(const Paint& paint, TexelClass texel, uint8_t index, int32_t x, 
     case TexelClass::Shadow: {
         if (!paint.lut) { ++paint.uncovered.shadow_texels; return; }
         uint8_t& out = paint.target[size_t(y) * paint.pitch + size_t(x)];
-        out = (*paint.lut)[out];
+        out = paint.Mask((*paint.lut)[out], x, y);  // pass B masks every table, LUT included
         return;
     }
     case TexelClass::Transparent: return;
@@ -97,10 +97,7 @@ IndexedImage::IndexedImage(uint32_t width, uint32_t height, std::vector<uint8_t>
     const size_t texels = size_t(width) * height;
     if (indices_.size() != texels || classes_.size() != texels)
         throw std::invalid_argument("map draw: image span mismatch");
-}
-
-bool IndexedImage::HasClass(TexelClass texel_class) const noexcept {
-    return std::find(classes_.begin(), classes_.end(), texel_class) != classes_.end();
+    for (TexelClass texel : classes_) class_mask_ |= 1u << uint8_t(texel);
 }
 
 MapDrawList::MapDrawList(uint64_t generation, uint32_t width, uint32_t height)

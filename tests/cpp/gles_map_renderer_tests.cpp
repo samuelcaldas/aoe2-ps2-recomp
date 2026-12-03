@@ -5,6 +5,7 @@
 #include <GLES2/gl2.h>
 
 #include <cstdlib>
+#include <array>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -31,16 +32,29 @@ std::shared_ptr<const IndexedImage> RandomImage(std::mt19937& rng) {
     std::vector<TexelClass> cls(w * h);
     for (size_t i = 0; i < idx.size(); ++i) {
         idx[i] = uint8_t(rng());
-        cls[i] = TexelClass(rng() % 5);
+        cls[i] = TexelClass(rng() % 6);
     }
     return std::make_shared<IndexedImage>(w, h, std::move(idx), std::move(cls));
 }
 
-MapDrawList RandomList(std::mt19937& rng, uint64_t generation, uint32_t width, uint32_t height) {
+enum Feature : unsigned { kRegions = 1, kShadow = 2, kOutline = 4, kMasked = 8, kPlayer = 16, kAll = 31 };
+
+MapDrawList RandomList(std::mt19937& rng, uint64_t generation, uint32_t width, uint32_t height, unsigned features) {
     MapDrawList list(generation, width, height);
     constexpr uint64_t kImages = 12;
     for (uint64_t key = 0; key < kImages; ++key) list.AddImage(key, RandomImage(rng));
     const int32_t w = int32_t(width), h = int32_t(height);
+    for (RegionId id = 1; id <= 3; ++id) {  // region 4 is referenced but never registered
+        auto coverage = std::make_shared<std::vector<uint8_t>>(size_t(width) * height);
+        const uint32_t density = 2 + rng() % 5;
+        for (auto& texel : *coverage) texel = (rng() % density) != 0;
+        list.AddRegion(id, coverage);
+    }
+    for (LutId id = 1; id <= 2; ++id) {  // lut 3 is referenced but never registered
+        std::array<uint8_t, 256> table{};
+        for (auto& entry : table) entry = uint8_t(rng());
+        list.AddLut(id, table);
+    }
     for (int i = 0; i < 200; ++i) {
         MapDrawCommand c;
         c.kind = rng() % 10 == 0 ? DrawKind::Fill : DrawKind::Shape;
@@ -49,8 +63,15 @@ MapDrawList RandomList(std::mt19937& rng, uint64_t generation, uint32_t width, u
         c.x = int32_t(rng() % (w + 40)) - 20;
         c.y = int32_t(rng() % (h + 40)) - 20;
         c.mirror = rng() % 2;
-        c.player_base = uint8_t(rng());
+        c.player_base = (features & kPlayer) ? uint8_t(rng()) : uint8_t(0);
         c.fill_index = uint8_t(rng());
+        c.region = (features & kRegions) && rng() % 3 == 0 ? RegionId(1 + rng() % 4) : RegionId(0);
+        c.shadow_lut = !(features & kShadow) || rng() % 5 == 0 ? LutId(0) : LutId(1 + rng() % 3);
+        c.outline_mask = (features & kOutline) ? uint8_t(rng() % 4) : uint8_t(0);
+        c.outline_color[0] = uint8_t(rng());
+        c.outline_color[1] = uint8_t(rng());
+        c.masked = (features & kMasked) && rng() % 4 == 0;
+        for (int row = 0; row < 4; ++row) { c.mask_word[row] = rng(); c.or_word[row] = rng() % 3 ? 0u : uint32_t(rng()); }
         const int32_t left = int32_t(rng() % (w + 10)) - 5, top = int32_t(rng() % (h + 10)) - 5;
         c.clip = {left, top, left + int32_t(rng() % w), top + int32_t(rng() % h)};
         list.Append(c);
@@ -59,11 +80,11 @@ MapDrawList RandomList(std::mt19937& rng, uint64_t generation, uint32_t width, u
     return list;
 }
 
-void TestRandomListsMatchReference(GlesMapRenderer& renderer) {
-    std::mt19937 rng(1234);
+void TestRandomListsMatchReference(GlesMapRenderer& renderer, unsigned features) {
+    std::mt19937 rng(1234 + features);
     for (uint64_t generation = 0; generation < 20; ++generation) {
         const uint32_t width = 64 + rng() % 200, height = 32 + rng() % 120;
-        const MapDrawList list = RandomList(rng, generation, width, height);
+        const MapDrawList list = RandomList(rng, generation, width, height, features);
         std::vector<uint8_t> expected(width * height, 0), actual(width * height, 0xAB);
         RasterizeReference(list, expected);
         // The GPU target starts cleared to index 0 like the reference buffer.
@@ -78,7 +99,7 @@ void TestRandomListsMatchReference(GlesMapRenderer& renderer) {
         CHECK(renderer.ReadIndices(actual));
         size_t mismatches = 0;
         for (size_t i = 0; i < expected.size(); ++i) mismatches += expected[i] != actual[i];
-        if (mismatches) std::cerr << "generation " << generation << ": " << mismatches << " mismatching pixels\n";
+        if (mismatches) std::cerr << "features " << features << " generation " << generation << ": " << mismatches << " mismatching pixels\n";
         CHECK(mismatches == 0);
     }
 }
@@ -120,7 +141,8 @@ int main() {
     }
     GlesMapRenderer renderer;
     CHECK(renderer.Initialize());
-    TestRandomListsMatchReference(renderer);
+    for (const unsigned features : {0u, unsigned(kPlayer), unsigned(kRegions), unsigned(kShadow), unsigned(kOutline), unsigned(kMasked), unsigned(kAll)})
+        TestRandomListsMatchReference(renderer, features);
     TestRestoresCallerState(renderer);
     TestRejectsUnsealed(renderer);
     renderer.Teardown();
