@@ -30,7 +30,7 @@
    - Scratch globals are write-before-read, and nothing outside the 0x155E60-0x181E38 cluster reads D_4E3074/78/30C0.
    - RecordMapPanelSubmission/PublishSnapshot (the CPU copy) are bypassed.
    - The guest's GS upload of the map surface is suppressed and its rect kept at alpha 0.
-   - Unclassified writers (0x17DDE0 via 0x1ACC00, 0x1DB7F0, 0x2261C0, 0x1D1150, 0x184B60, 0x261040) trigger whole-pass CPU fallback until classified. The decision is made at pass start. Because a single pass cannot switch mid-way, fallback runs the original raster for the whole pass.
+   - Writers classified (binary audit): 0x17E350 is the only map-pixel writer. 0x17DDE0 (via 0x1ACC00, called only from the start-menu overlay) and 0x1ACA60 (minimap/tile UI on its own surface struct) never touch the arena; 0x1DB7F0, 0x2261C0, 0x1D1150, 0x184B60 and 0x261040 store no pixels. No whole-pass fallback is needed for them; `map_gpu_capture.cpp` logs a warning if 0x17DDE0 runs inside a map pass.
 
 ## 2. Stages
 

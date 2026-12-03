@@ -33,7 +33,7 @@ using renderer::IndexedImage;
 using renderer::MapDrawCommand;
 using renderer::MapDrawList;
 
-constexpr uint32_t kMapPass = 0x0031B6C0, kSpanLoop = 0x0017E350, kMapMode = 0xA;
+constexpr uint32_t kMapPass = 0x0031B6C0, kSpanLoop = 0x0017E350, kHline = 0x0017DDE0, kMapMode = 0xA;
 constexpr uint32_t kClipTop = 0x004E30DC, kClipBottom = 0x004E30E0, kClipLeft = 0x004E30E4, kClipRight = 0x004E30E8;
 constexpr uint32_t kRowPointers = 0x004E3074, kRegionHeads = 0x004E3078, kLutPointer = 0x004E3098;
 constexpr uint32_t kStreamBias = 0x004E3084, kEntrySize = 0x004E3088, kPlayerWord = 0x004E30D4;
@@ -66,7 +66,7 @@ struct RegionCache {
 std::mutex g_mutex;
 Counters g_counters;
 bool g_enabled = false;
-PS2Runtime::RecompiledFunction g_previous_pass = nullptr, g_previous_span = nullptr;
+PS2Runtime::RecompiledFunction g_previous_pass = nullptr, g_previous_span = nullptr, g_previous_hline = nullptr;
 
 // Guest-thread state (only touched on the guest thread, inside the pass wrapper).
 bool g_recording = false;
@@ -221,6 +221,14 @@ void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     g_previous_span(ram, ctx, runtime);
 }
 
+// 0x17DDE0 only serves UI line plotting (binary-verified); a call inside the map pass would
+// mean an uncaptured map writer, so count it loudly instead of capturing.
+void HorizontalLine(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
+    if (g_recording && ++g_counters.fills <= 3)
+        std::clog << "[map-gpu] WARNING: 0x17DDE0 called during the map pass (uncaptured writer)\n";
+    g_previous_hline(ram, ctx, runtime);
+}
+
 void Seal(PS2Runtime&) {
     if (!g_list || g_list->Commands().empty()) { g_list.reset(); return; }
     g_list->Seal();
@@ -250,7 +258,7 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     if (g_counters.passes % kReportEvery == 0) {
         const Counters c = ReadCounters();
         std::clog << "[map-gpu] passes=" << c.passes << " sealed=" << c.sealed << " dropped=" << c.dropped
-                  << " draws=" << c.draws << " decode_fail=" << c.decode_failures << " unsupported=" << c.unsupported_commands
+                  << " draws=" << c.draws << " stray_hline=" << c.fills << " decode_fail=" << c.decode_failures << " unsupported=" << c.unsupported_commands
                   << " foreign=" << c.foreign_surface << " img_hit=" << c.image_cache_hits << " img_miss=" << c.image_cache_misses
                   << " rgn_built=" << c.regions_built << " rgn_reused=" << c.regions_reused << '\n';
     }
@@ -261,8 +269,9 @@ void Install(PS2Runtime& runtime) {
     if (!enabled || *enabled != "1") return;
     g_previous_pass = runtime.lookupFunction(kMapPass);
     g_previous_span = runtime.lookupFunction(kSpanLoop);
-    if (!g_previous_pass || !g_previous_span || !runtime.replaceFunction(kMapPass, MapPass) ||
-        !runtime.replaceFunction(kSpanLoop, SpanLoop))
+    g_previous_hline = runtime.lookupFunction(kHline);
+    if (!g_previous_pass || !g_previous_span || !g_previous_hline || !runtime.replaceFunction(kMapPass, MapPass) ||
+        !runtime.replaceFunction(kSpanLoop, SpanLoop) || !runtime.replaceFunction(kHline, HorizontalLine))
         throw std::runtime_error("map gpu: cannot wrap 0x31B6C0/0x17E350");
     g_enabled = true;
     std::clog << "[map-gpu] capture installed on 0x31B6C0 and 0x17E350\n";
