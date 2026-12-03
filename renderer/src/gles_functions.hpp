@@ -16,6 +16,7 @@
     X(PFNGLBINDTEXTUREPROC, glBindTexture) \
     X(PFNGLBUFFERDATAPROC, glBufferData) \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
+    X(PFNGLBLENDFUNCPROC, glBlendFunc) \
     X(PFNGLCLEARPROC, glClear) \
     X(PFNGLCOPYTEXSUBIMAGE2DPROC, glCopyTexSubImage2D) \
     X(PFNGLTEXSUBIMAGE2DPROC, glTexSubImage2D) \
@@ -88,6 +89,7 @@ bool LoadFunctions();
 #define glBindTexture ::aoe2::renderer::gl::Functions().glBindTexture
 #define glBufferData ::aoe2::renderer::gl::Functions().glBufferData
 #define glCheckFramebufferStatus ::aoe2::renderer::gl::Functions().glCheckFramebufferStatus
+#define glBlendFunc ::aoe2::renderer::gl::Functions().glBlendFunc
 #define glClear ::aoe2::renderer::gl::Functions().glClear
 #define glClearColor ::aoe2::renderer::gl::Functions().glClearColor
 #define glCompileShader ::aoe2::renderer::gl::Functions().glCompileShader

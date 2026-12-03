@@ -69,6 +69,7 @@ add_library(aoe2_interfaces STATIC
     renderer/src/gles_shape_atlas.cpp
     renderer/src/gles_functions.cpp
     renderer/src/gles_map_renderer.cpp
+    renderer/src/gles_map_composer.cpp
     renderer/src/slp_frame_decoder.cpp
     renderer/src/map_generation_assembler.cpp
     game_hooks/src/map_view_config.cpp
@@ -421,6 +422,10 @@ add_test(NAME gles_renderer COMMAND aoe2_gles_renderer_tests)
 add_executable(aoe2_map_draw_list_tests tests/cpp/map_draw_list_tests.cpp)
 target_link_libraries(aoe2_map_draw_list_tests PRIVATE aoe2_interfaces)
 add_test(NAME map_draw_list COMMAND aoe2_map_draw_list_tests)
+add_executable(aoe2_gles_map_composer_tests tests/cpp/gles_map_composer_tests.cpp)
+target_link_libraries(aoe2_gles_map_composer_tests PRIVATE aoe2_interfaces)
+add_test(NAME gles_map_composer COMMAND aoe2_gles_map_composer_tests)
+set_tests_properties(gles_map_composer PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(aoe2_gles_map_renderer_tests tests/cpp/gles_map_renderer_tests.cpp)
 target_link_libraries(aoe2_gles_map_renderer_tests PRIVATE aoe2_interfaces)
 add_test(NAME gles_map_renderer COMMAND aoe2_gles_map_renderer_tests)
