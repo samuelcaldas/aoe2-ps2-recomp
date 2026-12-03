@@ -1,0 +1,105 @@
+// GPU parity: GlesMapRenderer must produce exactly the indices of RasterizeReference.
+#include <aoe2/renderer/gles_context.hpp>
+#include <aoe2/renderer/gles_map_renderer.hpp>
+
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <vector>
+
+using namespace aoe2::renderer;
+
+namespace {
+
+int g_failures = 0;
+
+#define CHECK(condition)                                                       \
+    do {                                                                       \
+        if (!(condition)) {                                                    \
+            std::cerr << __FILE__ << ":" << __LINE__                           \
+                      << ": CHECK failed: " << #condition << std::endl;        \
+            ++g_failures;                                                      \
+        }                                                                      \
+    } while (0)
+
+std::shared_ptr<const IndexedImage> RandomImage(std::mt19937& rng) {
+    const uint32_t w = 1 + rng() % 40, h = 1 + rng() % 30;
+    std::vector<uint8_t> idx(w * h);
+    std::vector<TexelClass> cls(w * h);
+    for (size_t i = 0; i < idx.size(); ++i) {
+        idx[i] = uint8_t(rng());
+        cls[i] = TexelClass(rng() % 5);
+    }
+    return std::make_shared<IndexedImage>(w, h, std::move(idx), std::move(cls));
+}
+
+MapDrawList RandomList(std::mt19937& rng, uint64_t generation, uint32_t width, uint32_t height) {
+    MapDrawList list(generation, width, height);
+    constexpr uint64_t kImages = 12;
+    for (uint64_t key = 0; key < kImages; ++key) list.AddImage(key, RandomImage(rng));
+    const int32_t w = int32_t(width), h = int32_t(height);
+    for (int i = 0; i < 200; ++i) {
+        MapDrawCommand c;
+        c.kind = rng() % 10 == 0 ? DrawKind::Fill : DrawKind::Shape;
+        c.source = DrawSource(rng() % 2);
+        c.image = rng() % (kImages + 1);  // key kImages is missing on purpose
+        c.x = int32_t(rng() % (w + 40)) - 20;
+        c.y = int32_t(rng() % (h + 40)) - 20;
+        c.mirror = rng() % 2;
+        c.player_base = uint8_t(rng());
+        c.fill_index = uint8_t(rng());
+        const int32_t left = int32_t(rng() % (w + 10)) - 5, top = int32_t(rng() % (h + 10)) - 5;
+        c.clip = {left, top, left + int32_t(rng() % w), top + int32_t(rng() % h)};
+        list.Append(c);
+    }
+    list.Seal();
+    return list;
+}
+
+void TestRandomListsMatchReference(GlesMapRenderer& renderer) {
+    std::mt19937 rng(1234);
+    for (uint64_t generation = 0; generation < 20; ++generation) {
+        const uint32_t width = 64 + rng() % 200, height = 32 + rng() % 120;
+        const MapDrawList list = RandomList(rng, generation, width, height);
+        std::vector<uint8_t> expected(width * height, 0), actual(width * height, 0xAB);
+        RasterizeReference(list, expected);
+        // The GPU target starts cleared to index 0 like the reference buffer.
+        MapDrawList clear(generation, width, height);
+        MapDrawCommand fill;
+        fill.kind = DrawKind::Fill;
+        fill.clip = {0, 0, int32_t(width), int32_t(height)};
+        clear.Append(fill);
+        clear.Seal();
+        CHECK(renderer.Render(clear));
+        CHECK(renderer.Render(list));
+        CHECK(renderer.ReadIndices(actual));
+        size_t mismatches = 0;
+        for (size_t i = 0; i < expected.size(); ++i) mismatches += expected[i] != actual[i];
+        if (mismatches) std::cerr << "generation " << generation << ": " << mismatches << " mismatching pixels\n";
+        CHECK(mismatches == 0);
+    }
+}
+
+void TestRejectsUnsealed(GlesMapRenderer& renderer) {
+    MapDrawList list(1, 8, 8);
+    CHECK(!renderer.Render(list));
+}
+
+}  // namespace
+
+int main() {
+    GlesContext context;
+    if (!context.Initialize(64, 64)) {
+        std::cout << "gles_map_renderer: no GLES context, skipped\n";
+        return 77;  // ctest SKIP_RETURN_CODE
+    }
+    GlesMapRenderer renderer;
+    CHECK(renderer.Initialize());
+    TestRandomListsMatchReference(renderer);
+    TestRejectsUnsealed(renderer);
+    renderer.Teardown();
+    if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }
+    std::cout << "gles_map_renderer: GPU matches reference\n";
+    return 0;
+}
