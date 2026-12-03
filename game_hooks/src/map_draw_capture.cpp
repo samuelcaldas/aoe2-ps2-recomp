@@ -167,6 +167,17 @@ void Report(const ShadowStats& s) {
               << " not_returned=" << s.not_returned << '\n';
 }
 
+// Caller holds g_mutex.
+void CompareCall(const uint8_t* ram, const DrawCall& call, const ClipRect& rect, const std::vector<uint8_t>& before) {
+    try {
+        const auto decoded = DecodeSlpFrame(std::span<const uint8_t>(ram, kGuestRam), call.frame);
+        g_stats.unsupported_commands += decoded.unsupported_commands;
+        Compare(before, CopyRect(ram, rect), ReferenceAfter(call, rect, decoded.image, before), g_stats);
+    } catch (const std::exception&) {
+        ++g_stats.decode_failures;
+    }
+}
+
 void ShadowSpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     DrawCall call;
     ClipRect rect;
@@ -185,20 +196,16 @@ void ShadowSpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     }
     g_previous(ram, ctx, runtime);
     std::lock_guard lock(g_mutex);
-    ++g_stats.draws;
+    if (++g_stats.draws == 1)
+        std::clog << "[map-gpu-shadow] first call exercised: x=" << call.x << " y=" << call.y << " w=" << call.frame.width
+                  << " h=" << call.frame.height << " entry=" << call.frame.command_entry_size << '\n';
     if (!indexed) ++g_stats.not_indexed;
     // A pc other than the caller's return address means the original yielded or
     // tail-dispatched before finishing: its pixels would be a partial capture.
     if (ctx->pc != return_address) { ++g_stats.not_returned; comparable = false; }
-    if (!comparable) { ++g_stats.skipped_draws; return; }
-    try {
-        const auto decoded = DecodeSlpFrame(std::span<const uint8_t>(ram, kGuestRam), call.frame);
-        g_stats.unsupported_commands += decoded.unsupported_commands;
-        Compare(before, CopyRect(ram, rect), ReferenceAfter(call, rect, decoded.image, before), g_stats);
-    } catch (const std::exception&) {
-        ++g_stats.decode_failures;
-    }
-    if (g_stats.draws % kReportEvery == 0) Report(g_stats);
+    if (comparable) CompareCall(ram, call, rect, before);
+    else ++g_stats.skipped_draws;
+    if (g_stats.draws % kReportEvery == 0) Report(g_stats);  // every call counts, compared or not
 }
 
 void InstallMapGpuShadow(PS2Runtime& runtime) {
