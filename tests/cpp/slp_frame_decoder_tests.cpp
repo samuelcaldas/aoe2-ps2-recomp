@@ -50,7 +50,7 @@ struct FrameBuilder {
 };
 
 constexpr TexelClass T = TexelClass::Transparent, O = TexelClass::Opaque, P = TexelClass::PlayerColor,
-                     S = TexelClass::Shadow, L = TexelClass::Outline;
+                     S = TexelClass::Shadow, L = TexelClass::Outline0;
 
 void CheckRow(const IndexedImage& image, uint32_t y, std::vector<TexelClass> cls, std::vector<uint8_t> idx) {
     for (uint32_t x = 0; x < image.Width(); ++x) {
@@ -80,12 +80,23 @@ void TestExtendedCountsAndBigCommands() {
     stream.push_back(0x03);
     stream.insert(stream.end(), {7, 8, 9});
     stream.insert(stream.end(), {0x07, 4, 5});  // fill with count in next byte (4) of color 5
-    stream.insert(stream.end(), {0x0E, 0x8E, 2, 0xAA, 0xBB, 0x0F});  // control + 0x8E skipping 2 bytes
+    stream.insert(stream.end(), {0x0E, 0x8E, 0x2E, 0x0F});  // no-ops, then 2E (reload player word: unsupported)
     f.Row(0, stream);
     const DecodedSlpFrame d = f.Decode();
-    CHECK(d.unsupported_commands == 2);
+    CHECK(d.unsupported_commands == 1);
     CHECK(d.image->ClassAt(255, 0) == T && d.image->IndexAt(256, 0) == 7 && d.image->IndexAt(258, 0) == 9);
     CHECK(d.image->ClassAt(259, 0) == O && d.image->IndexAt(262, 0) == 5 && d.image->ClassAt(263, 0) == T);
+}
+
+// 1E: the next command is walked and only advances dst (nothing is drawn for it).
+void TestSkipNextCommand() {
+    FrameBuilder f(8);
+    f.Row(0, {0x08, 1, 2, 0x1E, 0x08, 7, 8, 0x04, 9, 0x0F});  // copy 2, skip next (copy 2), copy 1
+    f.Row(0, {0x1E, 0x07, 3, 6, 0x4E, 0x0F});                  // skip next (fill 3 x 6), outline
+    const DecodedSlpFrame d = f.Decode();
+    CHECK(d.unsupported_commands == 0);
+    CheckRow(*d.image, 0, {O, O, T, T, O, T, T, T}, {1, 2, 0, 0, 9, 0, 0, 0});
+    CheckRow(*d.image, 1, {T, T, T, L, T, T, T, T}, {});
 }
 
 void TestShortEntriesAndBias() {
@@ -124,6 +135,7 @@ void TestMalformedRowsThrow() {
 int main() {
     TestBasicCommands();
     TestExtendedCountsAndBigCommands();
+    TestSkipNextCommand();
     TestShortEntriesAndBias();
     TestMalformedRowsThrow();
     if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }

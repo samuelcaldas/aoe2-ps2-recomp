@@ -51,8 +51,10 @@ private:
 
     void Put(TexelClass texel_class, uint8_t index) {
         if (x_ >= width_) throw std::runtime_error("slp: row overruns frame width");
-        indices_[row_start_ + x_] = index;
-        classes_[row_start_ + x_] = texel_class;
+        if (!discard_) {
+            indices_[row_start_ + x_] = index;
+            classes_[row_start_ + x_] = texel_class;
+        }
         ++x_;
     }
 
@@ -79,13 +81,25 @@ private:
         }
     }
 
+    // Extended commands as the span loop executes them (handlers 0x17F5C0-0x17F64C, 0x17E918).
     void Extended(uint8_t command) {
         switch (command >> 4) {
-        case 0x4: case 0x6: Repeat(1, TexelClass::Outline, 0); return;
-        case 0x5: case 0x7: Repeat(Next(), TexelClass::Outline, 0); return;
-        case 0x8: { const uint32_t n = Next(); cursor_ += n; ++unsupported_; return; }  // length per 0x181E40
-        default: ++unsupported_; return;  // 0x0E..0x3E: conditional/mirror control for the next command
+        case 0x0: return;                                                         // 0E: no-op
+        case 0x1: DiscardNext(); return;                                          // 1E: skip the next command
+        case 0x4: Repeat(1, TexelClass::Outline0, 0); return;                     // 4E: one pixel, colour 0
+        case 0x5: Repeat(Next(), TexelClass::Outline0, 0); return;                // 5E: n pixels, colour 0
+        case 0x6: Repeat(1, TexelClass::Outline1, 0); return;                     // 6E: one pixel, colour 1
+        case 0x7: Repeat(Next(), TexelClass::Outline1, 0); return;                // 7E: n pixels, colour 1
+        case 0x8: return;                                                         // 8E: back to the loop head
+        default: ++unsupported_; return;  // 2E/3E reload the player word; 9E..FE are not seen in the draw path
         }
+    }
+
+    // 1E: the guest walks the next command with 0x181E40 and only advances dst.
+    void DiscardNext() {
+        discard_ = true;
+        Step();
+        discard_ = false;
     }
 
     const GuestReader& reader_;
@@ -96,6 +110,7 @@ private:
     std::vector<TexelClass>& classes_;
     uint32_t x_ = 0;
     uint32_t unsupported_ = 0;
+    bool discard_ = false;
 };
 
 }  // namespace
