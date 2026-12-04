@@ -66,6 +66,7 @@ add_library(aoe2_interfaces STATIC
     renderer/src/map_view_layout.cpp
     renderer/src/map_view_compositor.cpp
     renderer/src/map_draw_list.cpp
+    renderer/src/ui_draw_list.cpp
     renderer/src/gles_shape_atlas.cpp
     renderer/src/gles_functions.cpp
     renderer/src/gles_map_renderer.cpp
@@ -490,4 +491,11 @@ endif()
 option(AOE2_BUILD_HD_RUNTIME_TESTS "Compare HD runtime handlers with owned generated originals" OFF)
 if(AOE2_BUILD_HD_RUNTIME_TESTS)
     include(cmake/Aoe2HdTests.cmake)
+endif()
+
+if(NOT NINTENDO_SWITCH AND NOT ANDROID)
+    add_executable(aoe2_ui_draw_list_tests
+        tests/cpp/ui_draw_list_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
+    target_link_libraries(aoe2_ui_draw_list_tests PRIVATE aoe2_interfaces)
+    add_test(NAME ui_draw_list COMMAND aoe2_ui_draw_list_tests)
 endif()
