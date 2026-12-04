@@ -6,6 +6,7 @@
 #include <aoe2/game_hooks/map_gpu_capture.hpp>
 
 #include "game_overrides.h"
+#include "map_gpu_strict.hpp"
 #include "map_view_module_private.hpp"
 #include "ps2_runtime.h"
 #include "runtime/runtime_settings.h"
@@ -88,6 +89,7 @@ struct CachedImage {
     uint64_t table_hash = 0;
     uint64_t last_used_pass = 0;
     std::shared_ptr<const IndexedImage> image;
+    bool unsupported = false;
 };
 
 struct RegionCache {
@@ -245,7 +247,8 @@ CachedImage* DecodeCached(const uint8_t* ram, const R5900Context* ctx) {
     ++g_counters.image_cache_misses;
     auto decoded = renderer::DecodeSlpFrame(std::span<const uint8_t>(ram, kGuestRam), frame);
     g_counters.unsupported_commands += decoded.unsupported_commands;
-    CachedImage entry{g_next_image_id++, hash, g_counters.passes, std::move(decoded.image)};
+    CachedImage entry{g_next_image_id++, hash, g_counters.passes, std::move(decoded.image),
+                      decoded.unsupported_commands != 0};
     return &(g_images[key] = std::move(entry));
 }
 
@@ -259,6 +262,7 @@ bool Record(const uint8_t* ram, const R5900Context* ctx) {
     }
     if (!(*surface == g_surface)) { ++g_counters.foreign_surface; return false; }
     CachedImage* image = DecodeCached(ram, ctx);
+    if (strict_enabled() && image->unsupported) return false;
     const uint32_t flags = getRegU32(ctx, 11);
     MapDrawCommand command;
     command.image = image->id;
@@ -268,7 +272,10 @@ bool Record(const uint8_t* ram, const R5900Context* ctx) {
     command.player_base = uint8_t(Word(ram, kPlayerWord));
     command.clip = ReadClip(ram);
     command.region = RegionFor(ram, *g_list, g_surface);
-    command.shadow_lut = image->image->HasClass(renderer::TexelClass::Shadow) ? LutFor(ram, *g_list) : 0;
+    if (image->image->HasClass(renderer::TexelClass::Shadow)) {
+        command.shadow_lut = LutFor(ram, *g_list);
+        if (strict_enabled() && !command.shadow_lut) return false;
+    }
     command.outline_mask = uint8_t(Word(ram, kOutlineEnable) ? 3u : 0u);
     command.outline_color[0] = uint8_t(Word(ram, kOutlineColor0));
     command.outline_color[1] = uint8_t(Word(ram, kOutlineColor1));
@@ -281,6 +288,12 @@ bool Record(const uint8_t* ram, const R5900Context* ctx) {
     g_list->Append(command);
     ++g_counters.draws;
     return true;
+}
+
+void reject_strict_draw(const char* reason) {
+    rejected_pass.store(g_counters.passes, std::memory_order_release);
+    NoteGpuFrameMissed();
+    strict_failure(reason);
 }
 
 // In a skipping pass a captured draw does not run the original: it only reads and writes
@@ -299,6 +312,8 @@ void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
             if (g_counters.decode_failures <= 5) std::clog << "[map-gpu] capture failed: " << error.what() << '\n';
         }
     }
+    if (g_recording && strict_enabled() && !captured)
+        reject_strict_draw("unsupported map span");
     if (g_recording && fresh_call && g_skip_policy.ShouldSkipDraw(captured)) {
         ++g_counters.skipped_draws;
         ctx->pc = getRegU32(ctx, 31);
@@ -312,6 +327,7 @@ void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
 void HorizontalLine(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     if (g_recording && ++g_counters.fills <= 3)
         std::clog << "[map-gpu] WARNING: 0x17DDE0 called during the map pass (uncaptured writer)\n";
+    if (g_recording && strict_enabled()) reject_strict_draw("uncaptured map horizontal line");
     g_previous_hline(ram, ctx, runtime);
 }
 
@@ -397,8 +413,10 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     // the list: never seal it.
     const bool incomplete = IncompleteTally() != g_incomplete_at_start;
     if (incomplete) ++g_counters.dropped_incomplete;
-    g_previous_clean = DirtyTally() == g_dirty_at_start;
-    if (!yielded && !drop_skip_fallback && !incomplete) Seal(*runtime);  // a yielded pass is never sealed
+    if (yielded && strict_enabled()) reject_strict_draw("map pass yielded before capture completed");
+    const bool rejected = strict_enabled() && rejected_pass.load(std::memory_order_relaxed) == g_counters.passes;
+    g_previous_clean = !rejected && DirtyTally() == g_dirty_at_start;
+    if (!yielded && !drop_skip_fallback && !incomplete && !rejected) Seal(*runtime);
     else g_list.reset();
     EvictCaches();
     if (g_counters.passes % kReportEvery == 0) LogReport();

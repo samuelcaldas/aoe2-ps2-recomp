@@ -34,6 +34,7 @@ public:
     bool Initialize();
     /// Renders into the output texture; false on invalid input or GL failure.
     bool Compose(const MapComposeInput& input);
+    bool Clear(uint32_t width, uint32_t height);
     uint32_t OutputTexture() const noexcept { return output_texture_; }
     void Teardown();
 

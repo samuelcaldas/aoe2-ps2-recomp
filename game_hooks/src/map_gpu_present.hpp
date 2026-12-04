@@ -14,6 +14,12 @@ namespace aoe2::game_hooks::map_gpu {
 /// GL thread only. Returns a GPU-resident native frame, or nullopt when the GPU path is
 /// unavailable (init failure, no generation yet, invalid layout): callers fall back to CPU composition.
 std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snapshot& map,
-                                                            renderer::RgbaFrameView ui);
+                                                            std::optional<renderer::RgbaFrameView> ui);
+
+/// GL thread only. Retires the target and queued draws from the previous map.
+void RetireStrictMapTarget();
+
+/// GL thread only. Clears a GPU output texture for an unsupported strict frame.
+PS2OwnedPresentationFrame ClearStrictFrame();
 
 }  // namespace aoe2::game_hooks::map_gpu

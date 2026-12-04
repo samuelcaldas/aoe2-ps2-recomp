@@ -17,12 +17,14 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.scenarios import (  # noqa: E402
+    AwaitMarker,
     DESKTOP_MENUS,
     CheckpointRecorder,
     LogMarkerWatcher,
@@ -96,7 +98,13 @@ def boot_steps() -> tuple[Step, ...]:
     return tuple(steps)
 
 
-def build_scenario(name: str, menus: MenuLayout = DESKTOP_MENUS) -> tuple[Step, ...]:
+GPU_MAP_MARKER = b"[map-gpu] composed first strict GPU map frame"
+GPU_STRICT_FAILURE = "[gpu-strict] FAIL"
+
+
+def build_scenario(
+    name: str, menus: MenuLayout = DESKTOP_MENUS, *, strict_gpu: bool = False
+) -> tuple[Step, ...]:
     """Return the steps for a scenario; raises ValueError for removed names and
     UnresolvedLayoutError while a required point has not been measured."""
     if name in REMOVED_SCENARIOS:
@@ -105,10 +113,14 @@ def build_scenario(name: str, menus: MenuLayout = DESKTOP_MENUS) -> tuple[Step, 
         return boot_steps()
     if name == "single-player":
         return boot_steps() + (Tap(name="single-player", point=menus.single_player, settle_seconds=10),)
-    if name == "random-map-start":
-        return boot_steps() + random_map_steps(menus)
-    if name == "calibration":
-        return boot_steps() + random_map_steps(menus) + calibration_steps()
+    if name in MAP_VIEW_SCENARIOS:
+        steps = random_map_steps(menus)
+        if strict_gpu:
+            steps = tuple(
+                replace(step, marker=GPU_MAP_MARKER) if isinstance(step, AwaitMarker) else step
+                for step in steps
+            )
+        return boot_steps() + steps + (calibration_steps() if name == "calibration" else ())
     raise ValueError(f"unknown scenario {name!r}")
 
 
@@ -243,9 +255,9 @@ def drive(
     return runner.run(steps)
 
 
-def check_scenario_preconditions(parser, args) -> None:
+def check_scenario_preconditions(parser, args, *, strict_gpu: bool = False) -> None:
     """Fail fast on flags a scenario cannot use, before any display or game is started."""
-    if args.scenario in MAP_VIEW_SCENARIOS and os.environ.get("AOE2_MAP_VIEW") not in (
+    if not strict_gpu and args.scenario in MAP_VIEW_SCENARIOS and os.environ.get("AOE2_MAP_VIEW") not in (
         "native",
         "relocation",
     ):
@@ -305,9 +317,10 @@ def main(argv: list | None = None) -> int:
         parser.error("--label must contain only ASCII letters, digits, '-' or '_'")
     if args.binary and not args.binary.is_file():
         parser.error(f"game executable not found: {args.binary}")
-    check_scenario_preconditions(parser, args)
+    strict_gpu = os.environ.get("AOE2_GPU_STRICT") == os.environ.get("AOE2_MAP_GPU") == "1"
+    check_scenario_preconditions(parser, args, strict_gpu=strict_gpu)
     try:
-        steps = build_scenario(args.scenario)
+        steps = build_scenario(args.scenario, strict_gpu=strict_gpu)
     except UnresolvedLayoutError as error:
         parser.error(f"{error}; capture the Game Settings screen and measure it in tools/scenarios/layout.py")
     except ValueError as error:
@@ -377,15 +390,20 @@ def main(argv: list | None = None) -> int:
             )
             if args.stacks and game.poll() is None:
                 save_stacks(game.pid, evidence_name)
-            return 1
-        if args.stacks:
+        elif args.stacks:
             save_stacks(game.pid, evidence_name)
     finally:
         if game is not None:
             stop_process(game)
         stop_process(display)
         log.close()
-    return 0
+    if strict_gpu:
+        with log_path.open(errors="replace") as run_log:
+            failures = sum(line.count(GPU_STRICT_FAILURE) for line in run_log)
+        if failures:
+            sys.stderr.write(f"GPU strict validation found {failures} failures in {log_path}\n")
+            return 1
+    return 0 if result.passed else 1
 
 
 if __name__ == "__main__":

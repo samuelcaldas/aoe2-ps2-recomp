@@ -1,6 +1,7 @@
 // KCET contracts referenced from owner's decomp, origin commit 83a0f2f.
 // No decomp function bodies copied. Current generated originals govern
 // dispatch.
+#include "map_gpu_strict.hpp"
 #include "map_view_module_private.hpp"
 #include "map_view_observation_private.hpp"
 #include "ps2_runtime.h"
@@ -105,6 +106,8 @@ void Prepare(uint8_t *ram, R5900Context *ctx, PS2Runtime &runtime,
   if (!state.lease) {
     state.relocation.panel = panel;
     state.relocation.area = Word(ram, panel + 0x1c5c);
+    std::lock_guard lock(mutex);
+    state.map_active = panel != 0;
     return;
   }
   if (state.relocation.panel == panel) {
@@ -136,6 +139,10 @@ void Prepare(uint8_t *ram, R5900Context *ctx, PS2Runtime &runtime,
                          state.lease.capacity, state.lease.generation, layout);
   state.relocation.area = Word(ram, panel + 0x1c5c);
   InitializeArenaCanaries(ram, state.relocation);
+  {
+    std::lock_guard lock(mutex);
+    state.map_active = true;
+  }
   std::clog << "[map-prepare] mode=" << ModeName(state.mode)
             << " output=" << layout.output.width << 'x' << layout.output.height
             << " target=" << width << 'x' << height << " panel=" << panel
@@ -218,6 +225,7 @@ void RetirePanel(R5900Context *ctx, State &state) {
     return;
   state.relocation.clear();
   std::lock_guard lock(mutex);
+  state.map_active = false;
   ++state.lifecycle;
   state.snapshot.reset();
   state.composed_layout.reset();
@@ -388,14 +396,14 @@ bool PublishComposedLayout(PS2Runtime &runtime, const Snapshot *snapshot) {
     state.composed_layout.reset();
     return false;
   }
-  if (state.mode == MapViewMode::Native) {
-    if (!state.lease ||
-        !runtime.validateMapArena(&state, state.lease.generation) ||
-        !state.snapshot || state.snapshot->generation != snapshot->generation ||
-        state.snapshot->panel != snapshot->panel ||
-        state.snapshot->lifecycle != snapshot->lifecycle)
-      return false;
-  }
+  if (state.mode == MapViewMode::Native &&
+      (!state.lease || !runtime.validateMapArena(&state, state.lease.generation)))
+    return false;
+  if ((state.mode == MapViewMode::Native || map_gpu::strict_enabled()) &&
+      (!state.snapshot || state.snapshot->generation != snapshot->generation ||
+       state.snapshot->panel != snapshot->panel ||
+       state.snapshot->lifecycle != snapshot->lifecycle))
+    return false;
   state.composed_layout = snapshot->layout;
   return true;
 }
@@ -430,7 +438,7 @@ bool IsMapActive(PS2Runtime &runtime) {
   auto found = states.find(&runtime);
   if (found == states.end())
     return false;
-  return found->second->relocation.panel != 0;
+  return found->second->map_active;
 }
 } // namespace aoe2::game_hooks::map_view
 

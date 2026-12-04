@@ -1,7 +1,7 @@
 import unittest
 
-from tools.drive_desktop_scenario import SCENARIO_NAMES, boot_steps, build_scenario
-from tools.scenarios import DESKTOP_MENUS, MenuLayout, Press, Tap, UnresolvedLayoutError
+from tools.drive_desktop_scenario import GPU_MAP_MARKER, SCENARIO_NAMES, boot_steps, build_scenario
+from tools.scenarios import DESKTOP_MENUS, MAP_MARKER, MenuLayout, Press, Tap, UnresolvedLayoutError
 
 MEASURED = MenuLayout(
     single_player=(458, 85),
@@ -34,6 +34,14 @@ class DesktopScenarioTableTests(unittest.TestCase):
         self.assertEqual(steps[boot_count - 1].name, "profile-settle")
         self.assertEqual(steps[boot_count].name, "single-player")
         self.assertEqual(steps[-1].name, "map")
+
+    def test_strict_map_waits_for_the_gpu_frame_marker(self):
+        normal = build_scenario("random-map-start", MEASURED)
+        strict = build_scenario("random-map-start", MEASURED, strict_gpu=True)
+        self.assertEqual(normal[:-1], strict[:-1])
+        self.assertEqual(normal[-1].marker, MAP_MARKER)
+        self.assertEqual(strict[-1].marker, GPU_MAP_MARKER)
+        self.assertTrue(strict[-1].checkpoint)
 
     def test_boot_converts_keys_and_clicks_to_commands(self):
         steps = boot_steps()

@@ -89,14 +89,24 @@ bool GlesMapComposer::EnsureTargets(uint32_t width, uint32_t height) {
     if (output_texture_) glDeleteTextures(1, &output_texture_);
     if (hud_texture_) glDeleteTextures(1, &hud_texture_);
     output_texture_ = NewTexture(GLsizei(width), GLsizei(height), nullptr);
-    const std::vector<uint8_t> transparent(size_t(width) * height * 4, 0);  // rows never uploaded stay clear
-    hud_texture_ = NewTexture(GLsizei(width), GLsizei(height), transparent.data());
+    hud_texture_ = 0;
     if (!palette_texture_) palette_texture_ = NewTexture(256, 1, std::vector<uint8_t>(1024).data());
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output_texture_, 0);
     width_ = width;
     height_ = height;
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+bool GlesMapComposer::Clear(uint32_t width, uint32_t height) {
+    if (!program_ || !width || !height || width > 1920 || height > 1080) return false;
+    const gles::GlStateGuard guard;
+    if (!EnsureTargets(width, height)) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    return glGetError() == GL_NO_ERROR;
 }
 
 void GlesMapComposer::DrawQuad(float x0, float y0, float x1, float y1, float u1, float v1) {
@@ -109,7 +119,9 @@ void GlesMapComposer::DrawQuad(float x0, float y0, float x1, float y1, float u1,
 bool GlesMapComposer::Compose(const MapComposeInput& in) {
     if (!program_ || !in.palette || !in.index_texture || !in.index_width || !in.index_height) return false;
     if (in.output_width < 640 || in.output_width > 1920 || in.output_height < 448 || in.output_height > 1080) return false;
-    if (in.hud_rgba.size() < size_t(in.output_width) * in.output_height * 4) return false;
+    const bool has_hud = !in.hud_rgba.empty();
+    if ((!has_hud && !in.hud_rows.empty()) ||
+        (has_hud && in.hud_rgba.size() < size_t(in.output_width) * in.output_height * 4)) return false;
     const gles::GlStateGuard guard;
     if (!EnsureTargets(in.output_width, in.output_height)) return false;
 
@@ -125,10 +137,14 @@ bool GlesMapComposer::Compose(const MapComposeInput& in) {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, palette.data());
 
     glActiveTexture(GL_TEXTURE0);
+    if (has_hud && !hud_texture_) {
+        const std::vector<uint8_t> transparent(size_t(width_) * height_ * 4, 0);
+        hud_texture_ = NewTexture(GLsizei(width_), GLsizei(height_), transparent.data());
+    }
     glBindTexture(GL_TEXTURE_2D, hud_texture_);
     const size_t row_bytes = size_t(in.output_width) * 4;
     for (const RowRange& band : in.hud_rows) {
-        if (band.first + band.count > in.output_height) return false;
+        if (band.first > in.output_height || band.count > in.output_height - band.first) return false;
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, GLint(band.first), GLsizei(in.output_width), GLsizei(band.count),
                         GL_RGBA, GL_UNSIGNED_BYTE, in.hud_rgba.data() + size_t(band.first) * row_bytes);
     }
@@ -157,11 +173,13 @@ bool GlesMapComposer::Compose(const MapComposeInput& in) {
     DrawQuad(float(in.map_x), float(in.map_y), float(in.map_x) + float(map_w), float(in.map_y) + float(map_h),
              float(map_w) / float(in.index_width), float(map_h) / float(in.index_height));
 
-    glBindTexture(GL_TEXTURE_2D, hud_texture_);
-    glUniform1f(uniforms_[kResolve], 0.0f);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    DrawQuad(0.0f, 0.0f, float(width_), float(height_), 1.0f, 1.0f);
+    if (has_hud) {
+        glBindTexture(GL_TEXTURE_2D, hud_texture_);
+        glUniform1f(uniforms_[kResolve], 0.0f);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        DrawQuad(0.0f, 0.0f, float(width_), float(height_), 1.0f, 1.0f);
+    }
     return glGetError() == GL_NO_ERROR;
 }
 
@@ -179,6 +197,7 @@ void GlesMapComposer::Teardown() {
 #else
 bool GlesMapComposer::Initialize() { return false; }
 bool GlesMapComposer::Compose(const MapComposeInput&) { return false; }
+bool GlesMapComposer::Clear(uint32_t, uint32_t) { return false; }
 void GlesMapComposer::Teardown() {}
 #endif
 

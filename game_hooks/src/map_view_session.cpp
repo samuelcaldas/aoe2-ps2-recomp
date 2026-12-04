@@ -3,7 +3,9 @@
 #include <aoe2/renderer/map_view_compositor.hpp>
 #include "ps2_runtime.h"
 #include "map_gpu_present.hpp"
-#include <exception>
+#include <aoe2/game_hooks/map_gpu_capture.hpp>
+#include "map_gpu_strict.hpp"
+#include <stdexcept>
 #include <iostream>
 
 namespace aoe2::game_hooks {
@@ -13,10 +15,39 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
     runtime_ = &runtime;
 #if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
     std::clog << "[native-presentation] map-only: menus and HUD are not implemented\n";
-    runtime.setNativeFrameProvider([&runtime]() -> std::optional<PS2OwnedPresentationFrame> {
+    runtime.setNativeFrameProvider([&runtime, map_was_active = false, reported_menu = false]() mutable -> std::optional<PS2OwnedPresentationFrame> {
         auto map_snap = map_view::CaptureNative(runtime);
         if (!map_snap) {
             map_snap = map_view::Capture(runtime);
+        }
+        if (map_gpu::strict_enabled()) {
+            if (!map_snap && !map_view::IsMapActive(runtime)) {
+                if (map_was_active) map_gpu::RetireStrictMapTarget();
+                map_was_active = false;
+                if (!reported_menu) map_gpu::strict_failure("GPU menus unavailable");
+                reported_menu = true;
+                return map_gpu::ClearStrictFrame();
+            }
+            if (!map_was_active) map_gpu::strict_failure("GPU HUD unavailable");
+            map_was_active = true;
+            reported_menu = false;
+            if (map_snap) {
+                if (auto gpu = map_gpu::ComposeNativeFrame(*map_snap, std::nullopt)) {
+                    if (map_view::PublishComposedLayout(runtime, &*map_snap)) {
+                        map_view::ClearFullIndicesRequest();
+                        static const bool first_frame = [] {
+                            std::clog << "[map-gpu] composed first strict GPU map frame (GS UI capture disabled)\n";
+                            return true;
+                        }();
+                        (void)first_frame;
+                        return gpu;
+                    }
+                    map_gpu::NoteGpuFrameMissed();
+                }
+            }
+            map_gpu::strict_failure("no valid GPU map frame; blanking presentation");
+            map_view::PublishComposedLayout(runtime, nullptr);
+            return map_gpu::ClearStrictFrame();
         }
         auto ui_snap = map_view::CaptureUi(runtime);
 
@@ -85,6 +116,10 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
     });
 #endif
     runtime.setFrameCompositor([&runtime](PS2PresentationFrameView legacy) -> std::optional<PS2OwnedPresentationFrame> {
+        if (map_gpu::strict_enabled()) {
+            map_gpu::strict_failure("legacy GS frame submitted for presentation");
+            throw std::runtime_error("legacy presentation prohibited in strict GPU mode");
+        }
         auto snap = map_view::CaptureNative(runtime);
         if (snap && snap->indices_skipped && snap->indices.empty()) {
             map_view::RequestFullIndices();  // CPU composition needs indices: next submission

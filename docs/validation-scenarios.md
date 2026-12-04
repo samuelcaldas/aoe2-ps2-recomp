@@ -111,8 +111,8 @@ the Start Game stall is fixed.
 AOE2_MAP_VIEW=native python3 tools/drive_desktop_scenario.py random-map-start --label <name> --stacks
 ```
 
-`random-map-start` and `calibration` require `AOE2_MAP_VIEW=native` (or `relocation`), because the
-map marker comes from the diagnostic guest TTY. `--stacks` saves host thread backtraces when the run
+By default, `random-map-start` and `calibration` require `AOE2_MAP_VIEW=native`
+or `AOE2_MAP_VIEW=relocation` for the map submission marker. `--stacks` saves host thread backtraces when the run
 fails. Evidence goes to `build/desktop-validation/` and screenshots to `.playwright-mcp/pc/`.
 
 ## Tests
@@ -120,3 +120,20 @@ fails. Evidence goes to `build/desktop-validation/` and screenshots to `.playwri
 - `tests/test_scenarios_core.py`: steps, runner order and stopping, marker watcher, recorder, xdotool backend.
 - `tests/test_random_map_scenario.py`: one flow for every platform, coordinates taken only from the layout, the unmeasured-point guard, calibration points.
 - `tests/test_drive_desktop_scenario.py`: the scenario table, removed names, boot conversion.
+
+### PC strict GPU map
+
+Build the PC game with `--experimental-native-graphics` and run the random-map
+scenario with `AOE2_MAP_GPU=1 AOE2_GPU_STRICT=1`. Both runtime settings default
+to off. Use an isolated game root with the owned ELF, ISO, and runtime sidecars.
+The driver waits for the strict GPU map marker and saves the map checkpoint
+under `.playwright-mcp/pc/`.
+
+The strict map provider bypasses GS UI capture and CPU map composition. It
+resolves the GPU-rasterized indexed target using the guest palette. Unsupported
+draws invalidate their pass and older GPU targets. Menu frames and invalid map
+frames display a GPU-cleared black texture. An active map can display terrain and
+sprites while GPU HUD rendering is pending. Missing menu or HUD rendering, stale
+map targets, and legacy frame submissions emit counted `[gpu-strict] FAIL`
+messages. Any such message fails the scenario. Inspect the map checkpoint to
+verify visible terrain and sprites when the driver reaches it.

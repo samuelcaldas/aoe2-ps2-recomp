@@ -60,6 +60,23 @@ void TestResolveAndBlend() {
     const uint8_t* half = at(10 + 40, 20 + 5);                          // 128/255 blue over black
     CHECK(half[2] >= 126 && half[2] <= 130 && half[0] == 0);
     CHECK(at(300, 300)[0] == 0 && at(300, 300)[3] == 255);              // outside the map: black
+    // An unchanged HUD still draws from the existing texture.
+    in.hud_rows = {};
+    CHECK(composer.Compose(in));
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    CHECK(at(0, 0)[1] == 255);
+
+    // The map-only path must clear the previous HUD and preserve the indexed map.
+    in.hud_rgba = {};
+    CHECK(composer.Compose(in));
+    glReadPixels(0, 0, 640, 448, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    CHECK(at(0, 0)[0] == 0 && at(0, 0)[1] == 0 && at(0, 0)[3] == 255);
+    CHECK(at(10, 20)[0] == 255 && at(10, 20)[1] == 0);
+
+    CHECK(composer.Clear(640, 448));
+    glReadPixels(0, 0, 640, 448, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    CHECK(at(10, 20)[0] == 0 && at(10, 20)[1] == 0 && at(10, 20)[2] == 0 && at(10, 20)[3] == 255);
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &framebuffer);
     composer.Teardown();

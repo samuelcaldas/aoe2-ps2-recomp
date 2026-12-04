@@ -1,4 +1,5 @@
 #include "map_gpu_present.hpp"
+#include "map_gpu_strict.hpp"
 
 #include <aoe2/game_hooks/map_gpu_capture.hpp>
 #include <aoe2/renderer/gles_map_composer.hpp>
@@ -9,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>
 #include <vector>
 
 #include "runtime/runtime_settings.h"
@@ -29,6 +31,7 @@ struct GpuState {
     std::vector<uint8_t> hud;
     uint32_t hud_width = 0, hud_height = 0;
     GenerationFreshness freshness{kStalePasses, kStaleAgeNs};
+    uint64_t generation = 0;
     bool initialized = false, usable = false, has_target = false;
 };
 
@@ -50,7 +53,7 @@ bool EnsureInitialized(GpuState& state) {
     state.usable = state.renderer.Initialize() && state.composer.Initialize();
     const auto clear = RuntimeSettings::Get("AOE2_MAP_GPU_CLEAR");
     state.renderer.SetClearEachRender(clear && *clear == "1");
-    std::clog << "[map-gpu] GLES map renderer/composer " << (state.usable ? "ready" : "unavailable, CPU path stays") << '\n';
+    std::clog << "[map-gpu] GLES map renderer/composer " << (state.usable ? "ready" : "unavailable") << '\n';
     return state.usable;
 }
 
@@ -62,29 +65,51 @@ renderer::MapPalette ToPalette(const map_view::Snapshot& map) {
 }
 
 std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& map,
-                                                     renderer::RgbaFrameView ui) {
+                                                     std::optional<renderer::RgbaFrameView> ui) {
     GpuState& state = State();
     if (!Enabled() || !EnsureInitialized(state)) return std::nullopt;
-    if (const auto generation = TakeLatestGeneration()) {
-        if (!state.renderer.Render(*generation)) { LogOnce("render failed, CPU path used"); return std::nullopt; }
-        state.has_target = true;
-        state.freshness.NoteRendered(GuestPassCount(), NowNs());
-    } else if (state.has_target && state.freshness.Stale(GuestPassCount(), NowNs())) {
-        // Map passes keep running but none sealed: the old frame must not keep passing as
-        // current. ComposeNativeFrame then reports a miss, so the CPU path takes over.
+    const bool strict = strict_enabled();
+    const auto generation = TakeLatestGeneration();
+    if (strict && generation &&
+        (generation->Generation() <= state.generation ||
+         generation->Generation() <= rejected_pass.load(std::memory_order_acquire))) {
+        strict_failure("stale map generation");
         state.has_target = false;
-        LogOnce("no sealed generation while map passes run, GPU frame dropped (stale)");
+        return std::nullopt;
+    }
+    if (generation) {
+        if (!state.renderer.Render(*generation)) {
+            if (strict) {
+                strict_failure("GPU map draw failed");
+                state.has_target = false;
+            }
+            LogOnce("render failed");
+            return std::nullopt;
+        }
+        state.has_target = true;
+        state.generation = generation->Generation();
+        state.freshness.NoteRendered(strict ? state.generation : GuestPassCount(), NowNs());
+    }
+    if (state.has_target &&
+        (state.freshness.Stale(GuestPassCount(), NowNs()) ||
+         (strict && state.generation <= rejected_pass.load(std::memory_order_acquire)))) {
+        state.has_target = false;
+        if (strict) strict_failure("stale or rejected map target");
+        LogOnce("GPU map target dropped");
     }
     if (!state.has_target) return std::nullopt;
 
     const auto width = uint32_t(map.layout.output.width), height = uint32_t(map.layout.output.height);
-    if (state.hud_width != width || state.hud_height != height) {
-        state.hud.assign(size_t(width) * height * 4, 0);
-        state.hud_width = width;
-        state.hud_height = height;
+    std::vector<renderer::RowRange> rows;
+    if (ui) {
+        if (state.hud_width != width || state.hud_height != height) {
+            state.hud.assign(size_t(width) * height * 4, 0);
+            state.hud_width = width;
+            state.hud_height = height;
+        }
+        rows = renderer::PaintHudOverlay(state.hud, *ui, map.layout);
+        if (rows.empty()) return std::nullopt;
     }
-    const auto rows = renderer::PaintHudOverlay(state.hud, ui, map.layout);
-    if (rows.empty()) return std::nullopt;
 
     const renderer::MapPalette palette = ToPalette(map);
     renderer::MapComposeInput input;
@@ -98,9 +123,9 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
     input.map_height = uint32_t(map.layout.map.height);
     input.output_width = width;
     input.output_height = height;
-    input.hud_rgba = state.hud;
+    if (ui) input.hud_rgba = state.hud;
     input.hud_rows = rows;
-    if (!state.composer.Compose(input)) { LogOnce("compose failed, CPU path used"); return std::nullopt; }
+    if (!state.composer.Compose(input)) { LogOnce("compose failed"); return std::nullopt; }
     static const auto first_frame = [] {
         std::clog << "[map-gpu] composed first native GPU frame\n";
         return true;
@@ -112,11 +137,29 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
 }  // namespace
 
 std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snapshot& map,
-                                                            renderer::RgbaFrameView ui) {
+                                                            std::optional<renderer::RgbaFrameView> ui) {
     auto frame = ComposeImpl(map, ui);
     if (frame) NoteGpuFramePresented();
     else NoteGpuFrameMissed();  // any failed compose drops the "presented recently" signal
     return frame;
+}
+
+void RetireStrictMapTarget() {
+    NoteGpuFrameMissed();
+    GpuState& state = State();
+    state.generation = GuestPassCount();
+    state.has_target = false;
+    if (state.usable) state.renderer.Teardown();
+    state.initialized = false;
+}
+
+PS2OwnedPresentationFrame ClearStrictFrame() {
+    auto& composer = State().composer;
+    if (!composer.Initialize() || !composer.Clear(640, 448)) {
+        strict_failure("cannot clear the GPU presentation target");
+        throw std::runtime_error("strict GPU presentation unavailable");
+    }
+    return {nullptr, 640, 448, 0, composer.OutputTexture()};
 }
 
 }  // namespace aoe2::game_hooks::map_gpu
