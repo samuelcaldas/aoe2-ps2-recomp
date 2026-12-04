@@ -168,11 +168,15 @@ std::optional<Surface> ReadSurface(uint8_t* ram, PS2Runtime& runtime) {
         ++surface.height;
     // The row table runs on into guard rows; the map's visible height bounds the surface.
     uint32_t visible_height = 0;
+#ifdef AOE2_EXPERIMENTAL_MAP_VIEW
     if (strict_enabled()) {
         visible_height = map_view::StrictCaptureHeight(ram, runtime);
     } else if (const auto layout = map_view::ActiveLayout()) {
         visible_height = uint32_t(layout->map.height);
     }
+#else
+    (void)runtime;
+#endif
     if (!visible_height) return std::nullopt;
     surface.height = std::min(surface.height, visible_height);
     if (first + uint64_t(surface.pitch) * surface.height > kGuestRam) return std::nullopt;

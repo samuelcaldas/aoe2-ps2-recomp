@@ -10,6 +10,9 @@
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "shape_trace_model.hpp"
+#include "ui_coverage_trace.hpp"
+
+#include <iomanip>
 
 #include <algorithm>
 #include <array>
@@ -26,8 +29,11 @@
 
 namespace {
 
+namespace coverage = aoe2::game_hooks::ui_coverage;
+
 constexpr uint32_t kShapeLoad = 0x0025D6D0;
 constexpr uint32_t kShapeDraw = 0x0025E640;
+constexpr uint32_t kAlternateShapeDraw = 0x0025EB10;
 constexpr std::size_t kMaxDrawEntries = 4;
 constexpr std::size_t kReportRows = 48;
 constexpr int kRegA0 = 4;
@@ -43,11 +49,16 @@ PS2Runtime::RecompiledFunction g_original_load = nullptr;
 PS2Runtime::RecompiledFunction g_original_raster = nullptr;
 bool g_capture_minimap = false;
 std::array<PS2Runtime::RecompiledFunction, kMaxDrawEntries> g_original_draws{};
+std::array<uint32_t, kMaxDrawEntries> g_draw_entries{};
 
 std::string GuestString(uint8_t* rdram, uint32_t address) {
-    const char* text = reinterpret_cast<const char*>(getConstMemPtr(rdram, address));
-    if (text == nullptr) return "?";
-    return std::string(text, strnlen(text, 63));
+    uint32_t offset = 0;
+    bool scratch = false;
+    if (!ps2ResolveGuestPointer(address, offset, scratch)) return "?";
+    const auto* text = reinterpret_cast<const char*>(getConstMemPtr(rdram, address));
+    if (!text) return "?";
+    const auto capacity = scratch ? PS2_SCRATCHPAD_SIZE : PS2_RAM_SIZE;
+    return std::string(text, strnlen(text, std::min<size_t>(63, capacity - offset)));
 }
 
 uint32_t ReadWord(uint8_t* rdram, uint32_t address) {
@@ -60,8 +71,14 @@ uint32_t ReadWord(uint8_t* rdram, uint32_t address) {
 void ObservedLoad(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        g_model.Loaded(getRegU32(ctx, kRegA0), GuestString(rdram, getRegU32(ctx, kRegA1)),
-                       static_cast<int32_t>(getRegU32(ctx, kRegA2)));
+        const auto shape = getRegU32(ctx, kRegA0);
+        const auto name = getRegU32(ctx, kRegA1);
+        const auto resource = static_cast<int32_t>(getRegU32(ctx, kRegA2));
+        if (g_interval || ctx->pc == kShapeLoad)
+            g_model.Loaded(shape, GuestString(rdram, name), resource);
+        if (coverage::Enabled() && ctx->pc == kShapeLoad)
+            coverage::Record("shape-load", ctx, "shape=%08x name_source=%08x resource=%d",
+                             shape, name, resource);
     }
     g_original_load(rdram, ctx, runtime);
 }
@@ -169,6 +186,23 @@ template <std::size_t Slot>
 void ObservedDraw(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     const uint32_t shape = getRegU32(ctx, kRegA0);
     const uint32_t area = getRegU32(ctx, kRegA1);
+    if (coverage::Enabled() && ctx->pc == g_draw_entries[Slot]) {
+        std::lock_guard lock(g_mutex);
+        std::ostringstream identity;
+        identity << std::quoted(g_model.NameOf(shape));
+        coverage::Record("shape-draw", ctx,
+                         "producer=%08x target_area=%08x target_pixels=%08x source_shape=%08x source_data=%08x "
+                         "xy=%d,%d slp_frame=%d flags=%x identity=%s",
+                         g_draw_entries[Slot], area, coverage::Read(rdram, area, 0xcc), shape,
+                         coverage::Read(rdram, shape, 8), static_cast<int32_t>(getRegU32(ctx, kRegA2)),
+                         static_cast<int32_t>(getRegU32(ctx, kRegA3)),
+                         static_cast<int32_t>(getRegU32(ctx, kRegT0)), getRegU32(ctx, kRegT0 + 1),
+                         identity.str().c_str());
+    }
+    if (!g_interval) {
+        g_original_draws[Slot](rdram, ctx, runtime);
+        return;
+    }
     bool captureMinimap = false;
     if (std::getenv("AOE2_SHAPE_TRACE_PIXELS") != nullptr) {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -224,10 +258,12 @@ constexpr std::array<PS2Runtime::RecompiledFunction, kMaxDrawEntries> kDrawObser
 
 std::vector<uint32_t> DrawEntries() {
     std::vector<uint32_t> entries{kShapeDraw};
-    const char* extra = std::getenv("AOE2_SHAPE_TRACE_EXTRA");
+    if (coverage::Enabled()) entries.push_back(kAlternateShapeDraw);
+    const char* extra = g_interval ? std::getenv("AOE2_SHAPE_TRACE_EXTRA") : nullptr;
     for (char* cursor = const_cast<char*>(extra); cursor != nullptr && *cursor != '\0';) {
         char* end = nullptr;
-        entries.push_back(static_cast<uint32_t>(std::strtoul(cursor, &end, 0)));
+        const auto address = static_cast<uint32_t>(std::strtoul(cursor, &end, 0));
+        if (std::find(entries.begin(), entries.end(), address) == entries.end()) entries.push_back(address);
         cursor = (end != nullptr && *end == ',') ? end + 1 : nullptr;
     }
     if (entries.size() > kMaxDrawEntries) throw std::invalid_argument("AOE2_SHAPE_TRACE_EXTRA: too many entries");
@@ -242,16 +278,34 @@ void Wrap(PS2Runtime& runtime, uint32_t address, PS2Runtime::RecompiledFunction 
 }
 
 void InstallShapeTrace(PS2Runtime& runtime) {
-    const char* text = std::getenv("AOE2_SHAPE_TRACE");
-    if (text == nullptr) return;
-    g_interval = std::max<uint64_t>(1, std::strtoull(text, nullptr, 10));
-    Wrap(runtime, kShapeLoad, ObservedLoad, g_original_load);
-    if (std::getenv("AOE2_SHAPE_TRACE_PIXELS"))
+#ifdef AOE2_LEGACY_SHAPE_TRACE
+    if (const char* text = std::getenv("AOE2_SHAPE_TRACE"))
+        g_interval = std::max<uint64_t>(1, std::strtoull(text, nullptr, 10));
+#endif
+    if (!g_interval && !coverage::Enabled()) return;
+
+    const auto install = [&](const char* event, uint32_t address, PS2Runtime::RecompiledFunction observer,
+                             PS2Runtime::RecompiledFunction& original) {
+        if (g_interval && (!coverage::Enabled() || address != kAlternateShapeDraw)) {
+            Wrap(runtime, address, observer, original);
+            if (coverage::Enabled())
+                std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=1\n", event, address);
+            return;
+        }
+        original = runtime.lookupFunction(address);
+        const bool installed = original && runtime.replaceFunction(address, observer);
+        std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=%d\n", event, address, installed);
+    };
+    install("shape-load", kShapeLoad, ObservedLoad, g_original_load);
+    if (g_interval && std::getenv("AOE2_SHAPE_TRACE_PIXELS"))
         Wrap(runtime, 0x17e350, ObservedRaster, g_original_raster);
     const std::vector<uint32_t> entries = DrawEntries();
-    for (std::size_t slot = 0; slot < entries.size(); ++slot)
-        Wrap(runtime, entries[slot], kDrawObservers[slot], g_original_draws[slot]);
-    std::cout << "[shape-trace] wrapped loader and " << entries.size() << " draw entry point(s)\n";
+    for (std::size_t slot = 0; slot < entries.size(); ++slot) {
+        g_draw_entries[slot] = entries[slot];
+        install("shape-draw", entries[slot], kDrawObservers[slot], g_original_draws[slot]);
+    }
+    if (g_interval)
+        std::cout << "[shape-trace] wrapped loader and " << entries.size() << " draw entry point(s)\n";
 }
 
 } // namespace
