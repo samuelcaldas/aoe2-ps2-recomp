@@ -19,9 +19,8 @@ std::shared_ptr<const renderer::MapDrawList> StrictDrawList(uint32_t source, uin
 
 inline bool strict_requested() {
 #if defined(__linux__) && !defined(__ANDROID__)
-    static const bool enabled = RuntimeSettings::Get("AOE2_GPU_STRICT") == "1" &&
-                                RuntimeSettings::Get("AOE2_MAP_GPU") == "1";
-    return enabled;
+    return RuntimeSettings::Get("AOE2_GPU_STRICT") == "1" &&
+           RuntimeSettings::Get("AOE2_MAP_GPU") == "1";
 #else
     return false;
 #endif
@@ -29,7 +28,8 @@ inline bool strict_requested() {
 
 inline bool strict_enabled() {
 #if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
-    return strict_requested();
+    static const bool enabled = strict_requested();
+    return enabled;
 #else
     return false;
 #endif

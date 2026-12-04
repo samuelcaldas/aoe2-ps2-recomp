@@ -36,18 +36,20 @@ void use_disc_image(const std::filesystem::path& image) {
     std::cerr << "[main] disc image: " << image.string() << '\n';
 }
 
+void require_supported_presentation() {
+    using namespace aoe2::game_hooks::map_gpu;
+    if (!strict_requested()) return;
+
+    constexpr auto reason = "GPU menus unavailable; GPU HUD unavailable";
+    strict_failure(reason);
+    throw std::runtime_error(reason);
+}
+
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
 #endif
-    using aoe2::game_hooks::map_gpu::strict_failure;
-    using aoe2::game_hooks::map_gpu::strict_requested;
-    if (strict_requested()) {
-        // Strict presentation needs both UI producers before the window can open.
-        constexpr auto reason = "GPU menus unavailable; GPU HUD unavailable";
-        strict_failure(reason);
-        throw std::runtime_error(reason);
-    }
+    require_supported_presentation();
     PS2Runtime runtime;
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);
@@ -72,6 +74,8 @@ void use_disc_image(const std::filesystem::path& image) {
     }
     LogSink::DebugOut("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
 #endif
+    // ELF loading makes runtime.ini settings available.
+    require_supported_presentation();
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
     aoe2::game_hooks::MapViewSession map_view_session(runtime);
 #endif
