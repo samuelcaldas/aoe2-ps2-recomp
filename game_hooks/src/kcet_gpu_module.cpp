@@ -96,6 +96,10 @@ template<size_t... Slots>
 void InstallUiCoverage(PS2Runtime& runtime, std::index_sequence<Slots...>) {
     if (!coverage::Enabled()) return;
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
+    // The pre-swap event and guest submission records share a mutex to order their writes.
+    // The guest can advance the submission counter after the presenter samples its source frame,
+    // so these events only correlate time intervals. Pixel attribution requires carrying the
+    // source frame's identity through presentation.
     runtime.setPresentationCallback([](PS2Runtime& presenter, void*) {
         uint32_t width, height;
         presenter.presentedFrameExtent(width, height);
