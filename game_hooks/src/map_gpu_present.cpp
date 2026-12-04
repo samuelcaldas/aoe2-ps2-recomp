@@ -81,6 +81,7 @@ std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snap
     input.hud_rgba = state.hud;
     input.hud_rows = rows;
     if (!state.composer.Compose(input)) { LogOnce("compose failed, CPU path used"); return std::nullopt; }
+    NoteGpuFramePresented();
     return PS2OwnedPresentationFrame{nullptr, width, height, width * 4, state.composer.OutputTexture()};
 }
 

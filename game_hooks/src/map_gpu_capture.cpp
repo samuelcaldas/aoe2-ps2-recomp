@@ -13,6 +13,7 @@
 #include <aoe2/renderer/slp_frame_decoder.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cstring>
 #include <iostream>
@@ -66,6 +67,9 @@ struct RegionCache {
 };
 
 std::mutex g_mutex;
+constexpr uint64_t kRecentFrames = 3;
+std::atomic<uint64_t> g_guest_passes{0};
+std::atomic<uint64_t> g_presented_at_pass{0};  // pass index + 1 of the last GPU frame; 0 = never
 Counters g_counters;
 bool g_enabled = false;
 PS2Runtime::RecompiledFunction g_previous_pass = nullptr, g_previous_span = nullptr, g_previous_hline = nullptr;
@@ -253,6 +257,7 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
         g_list.reset();
         g_pass_regions.clear();
         g_pass_lut = 0;
+        g_guest_passes.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard lock(g_mutex);
         ++g_counters.passes;
     }
@@ -286,6 +291,19 @@ void Install(PS2Runtime& runtime) {
 }  // namespace
 
 bool Enabled() noexcept { return g_enabled; }
+
+uint64_t GuestPassCount() noexcept { return g_guest_passes.load(std::memory_order_relaxed); }
+
+void NoteGpuFramePresented() noexcept {
+    g_presented_at_pass.store(g_guest_passes.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+}
+
+bool GpuFramePresentedRecently() noexcept {
+    const uint64_t marked = g_presented_at_pass.load(std::memory_order_relaxed);
+    if (!marked) return false;
+    const uint64_t passes = g_guest_passes.load(std::memory_order_relaxed);
+    return passes + 1 >= marked && passes + 1 - marked <= kRecentFrames;
+}
 
 std::shared_ptr<const MapDrawList> TakeLatestGeneration() {
     std::lock_guard lock(g_mutex);
