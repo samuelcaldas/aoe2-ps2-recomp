@@ -7,12 +7,16 @@
 #include "ui_gpu_capture.hpp"
 #include "ui_coverage_trace.hpp"
 
+#include <aoe2/renderer/gles_context.hpp>
+#include <aoe2/renderer/gles_ui_renderer.hpp>
+
 using namespace aoe2::game_hooks::ui_gpu;
 using namespace aoe2::renderer;
 
 int main(int argc, char** argv) {
     assert(argc == 2);
-    assert(Enabled() == (std::string_view(argv[1]) == "on"));
+    const std::string_view mode(argv[1]);
+    assert(Enabled() == (mode != "off"));
     std::vector<uint8_t> ram(PS2_RAM_SIZE);
     R5900Context ctx{};
     const auto reg = [&](int index, uint64_t value) {
@@ -25,6 +29,35 @@ int main(int argc, char** argv) {
     const auto put = [&](size_t address, const auto& value) {
         std::memcpy(ram.data() + address, &value, sizeof(value));
     };
+
+    if (mode == "present") {
+        GlesContext context;
+        if (!context.Initialize(8, 8)) return 77;
+        std::thread guest([&] {
+            reg(5, 0);
+            reg(7, 8);
+            reg(8, 8);
+            call(Entry::TargetState, 0x21e370);
+            put(200, std::array<int32_t, 4>{0, 0, 8, 8});
+            reg(6, 0x805c29eb);
+            reg(7, 200);
+            call(Entry::Fill, 0x21d2c0);
+            call(Entry::Submit, 0x388010);
+        });
+        guest.join();
+
+        const auto frame = LatestFrame();
+        assert(frame && frame->generation == 1);
+        GlesUiRenderer renderer;
+        assert(renderer.initialize());
+        const auto output = renderer.render_for_display(frame->draws);
+        assert(output && output->texture && output->width == 8 && output->height == 8);
+        const auto key = std::get<UiDraw>(frame->draws.Commands().front()).target;
+        std::vector<UiColor> actual(64);
+        assert(renderer.read_rgba(key, actual));
+        assert(actual == std::vector<UiColor>(64, UiColor{235, 41, 92, 128}));
+        return 0;
+    }
 
     put(32, uint16_t{1});
     put(100, std::array<uint8_t, 4>{1, 2, 3, 4});

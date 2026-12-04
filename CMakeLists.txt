@@ -235,6 +235,9 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$
     endif()
     add_test(NAME ui_gpu_capture COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=1
              $<TARGET_FILE:aoe2_ui_gpu_capture_tests> on)
+    add_test(NAME ui_gpu_capture_present COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=1
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> present)
+    set_tests_properties(ui_gpu_capture_present PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME ui_gpu_capture_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_GPU_UI
              $<TARGET_FILE:aoe2_ui_gpu_capture_tests> off)
     add_test(NAME ui_gpu_capture_explicit_off COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=0
