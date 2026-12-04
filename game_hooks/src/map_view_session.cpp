@@ -128,6 +128,7 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
             }
             return std::nullopt;
         }
+        map_view::ClearFullIndicesRequest();  // a full snapshot was consumed by the CPU compositor
         if (!map_view::PublishComposedLayout(runtime, &*snap)) {
             if (map_view::IsNativeMode(runtime)) {
                 throw std::runtime_error("Native map view PublishComposedLayout failed; runtime fallback to GS is prohibited in native mode");

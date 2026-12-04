@@ -1,4 +1,30 @@
-# GPU map rasterization: staged implementation design (no files written)
+# GPU rasterization for menus and gameplay
+
+## Rendering requirement
+
+GPU rasterization is required for menus, the gameplay map, and the HUD.
+CPU rasterization and visual GS fallback fail acceptance for those flows.
+A GPU upload or presentation of pixels already rasterized by the CPU does
+not satisfy this requirement. Keep the CPU renderer as a separate reference
+for comparison. Validate the GPU path on Linux PC before running Ryujinx.
+
+## Acceptance order
+
+1. **Linux PC first.** Wire GPU rasterization into the normal game build for
+   menus and gameplay, including the map and HUD. Exercise boot, player
+   selection and creation, the main menu, and a random-map match. Inspect
+   rendered frames, verify transitions, and check logs for GPU draws and any
+   CPU raster or visual GS fallback in the covered flows. Synthetic tests
+   support this work, but the real game flows must pass on PC.
+2. **Ryujinx second.** Start Switch emulator validation after the PC flows
+   pass. Repeat the same navigation and gameplay checks on the Switch build.
+3. **Physical Switch.** Measure whether gameplay sustains at least 25 new
+   visible guest frames per second over 60 seconds. Check menu responsiveness
+   on the console as well.
+
+The stages below describe the map implementation. Menu GPU rasterization is
+also required for acceptance. Automated navigation should wait for visible
+state transitions with a bounded deadline and report transition latency.
 
 ## 0. Contradictions resolved
 
@@ -94,6 +120,11 @@
   - Why safe: the readers of D_004E3074/78/30C0 and the scratch globals the loop writes are all inside the 0x155E60-0x181E38 cluster (see section 1, Consistency), so skipping the loop leaves nothing outside that depends on its side effects. The guest arena surface goes stale by design.
   - Counters in the periodic log: `skipped_draws`, `skip_fallback_passes`.
   - Open: the base content of the arena surface is not produced on the GPU side; only captured draws are composed.
+  - **SKIP_CPU is UNSAFE/EXPERIMENTAL until an on-device frame check proves the base content is reproduced.** Only 0x17E350 draws reach the GPU target. Anything the guest paints outside that loop (terrain base, partial dirty-rect passes at 0x31B72C-0x31B8C4) is absent from the GPU frame once the span loop is skipped, and an unconditional per-pass clear would also erase areas a partial pass did not redraw. Do not treat the log markers as proof; inspect real frames.
+  - Safety added with the final review: a freshly allocated or resized GPU target is cleared to index 0 (never uninitialised memory). `AOE2_MAP_GPU_CLEAR=1` (default OFF) additionally clears the target at the start of every Render; use it only to expose uncovered areas. The periodic `[map-gpu]` line reports `cover_box=l,t-r,b of WxH cover_rows=n/H` for the newest generation (union of draw clips vs surface, rows touched) so partial passes are visible on a device.
+  - Skipping starts only after a clean previous capture (no new `foreign`, `decode_fail` or `stray_hline`). A pass with any new `foreign` or `decode_fail` is never sealed, skipping or not (`dropped_incomplete`).
+  - Stale frames: if map passes keep running but no generation is sealed (30 passes, or any passes plus 500 ms), the presenter drops its GPU frame and the CPU path takes over.
+  - Memory: the decoded-image cache is evicted after 600 unused map passes and capped at 8192 entries (`img_evicted`); region masks are built into a reused scratch buffer and compared by hash then memcmp.
 
 ## 3. Verify before coding, per stage
 
@@ -111,7 +142,8 @@ The decomp is used only for names. Where it disagrees with the binary, the binar
 ## 4. Rollout flags (default OFF)
 
 - `AOE2_MAP_GPU=1`, runtime.ini `[map_gpu] enabled`: GPU render (S4-S9) without skip.
-- `AOE2_MAP_GPU_SKIP_CPU=1`: S10 skip.
+- `AOE2_MAP_GPU_SKIP_CPU=1`: S10 skip (experimental, see the S10 safety notes).
+- `AOE2_MAP_GPU_CLEAR=1`: clear the GPU target at the start of every render (diagnostic).
 - `AOE2_MAP_GPU_SHADOW`: existing validation, kept as the oracle.
 - `AOE2_MAP_GPU_COUNTERS`: S1 logging.
 

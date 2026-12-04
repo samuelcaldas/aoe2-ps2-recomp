@@ -202,10 +202,8 @@ void PublishSnapshot(uint8_t* ram, State& state, const Relocation& r, Snapshot s
     const uint32_t upload_bytes = pitch * upload_rows;
     // GPU frames need only palette + layout; skip the 1.3 MB copy, hash, histogram and logs.
     const bool palette_only = map_gpu::Enabled() && !FullIndicesRequested();
-    if (!palette_only) {
-        auto* indices = Bytes(ram, snap.source, upload_bytes);
-        snap.indices.assign(indices, indices+upload_bytes);
-    }
+    auto* indices = Bytes(ram, snap.source, upload_bytes);  // bounds check even when not copied
+    if (!palette_only) snap.indices.assign(indices, indices+upload_bytes);
     snap.indices_skipped = palette_only;
     if (snap.palette_source) {
         std::memcpy(snap.palette.data(), Bytes(ram, snap.palette_source, 1024), 1024);
