@@ -2,6 +2,7 @@
 #include <aoe2/game_hooks/map_view_state.hpp>
 #include <aoe2/renderer/map_view_layout.hpp>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -65,6 +66,8 @@ struct Snapshot {
     uint32_t palette_slot = 0, palette_source = 0;
     uint64_t indices_hash = 0, palette_hash = 0;
     uint32_t width = 640, height = 262, pitch = 640, upload_rows = 264;
+    // True when AOE2_MAP_GPU published a palette-only snapshot (indices empty on purpose).
+    bool indices_skipped = false;
     std::vector<uint8_t> indices; // Immutable owned bytes, including rounded upload rows.
     std::array<uint8_t, 1024> palette{};
     renderer::MapViewLayout layout{};
@@ -85,6 +88,17 @@ void Teardown(PS2Runtime&);
 std::optional<Snapshot> Capture(PS2Runtime&);
 std::optional<Snapshot> CaptureNative(PS2Runtime&);
 std::optional<UiSnapshot> CaptureUi(PS2Runtime&);
+
+// Palette-only snapshots (GPU frame in use) skip the index copy. When the GPU compose fails
+// the presentation thread asks the guest thread to publish real indices again: the request
+// is sticky until a GPU frame composes. The very next map submission then carries indices;
+// until then the CPU fallback has nothing to compose from. If AOE2_MAP_GPU_SKIP_CPU is
+// active the guest surface may be stale for the passes that skipped the span loop; the skip
+// policy falls back to the CPU rasterizer in the following passes.
+inline std::atomic<bool> g_full_indices_requested{false};
+inline void RequestFullIndices() noexcept { g_full_indices_requested.store(true, std::memory_order_relaxed); }
+inline void ClearFullIndicesRequest() noexcept { g_full_indices_requested.store(false, std::memory_order_relaxed); }
+inline bool FullIndicesRequested() noexcept { return g_full_indices_requested.load(std::memory_order_relaxed); }
 renderer::MapViewLayout ResolveOutputLayout();
 bool PublishComposedLayout(PS2Runtime&, const Snapshot*);
 std::optional<renderer::MapViewLayout> ActiveLayout(PS2Runtime&);

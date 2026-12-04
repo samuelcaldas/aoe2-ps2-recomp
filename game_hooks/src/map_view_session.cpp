@@ -23,7 +23,7 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
         }
         auto ui_snap = map_view::CaptureUi(runtime);
 
-        const bool has_map = map_snap && !map_snap->indices.empty();
+        const bool has_map = map_snap && (!map_snap->indices.empty() || map_snap->indices_skipped);
         const bool has_ui = ui_snap && !ui_snap->rgba.empty();
 
         if (!has_map && !has_ui) {
@@ -55,8 +55,16 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
                 if (auto gpu = map_gpu::ComposeNativeFrame(*map_snap, *ui_view)) {
                     if (!map_view::PublishComposedLayout(runtime, &*map_snap))
                         throw std::runtime_error("native map frame composition failed");
+                    map_view::ClearFullIndicesRequest();
                     return gpu;
                 }
+            }
+            if (map_snap->indices.empty()) {
+                // Palette-only snapshot and the GPU compose failed: ask the guest thread for
+                // real indices from the next submission; no CPU frame is possible this tick.
+                map_view::RequestFullIndices();
+                map_view::PublishComposedLayout(runtime, nullptr);
+                return std::nullopt;
             }
             std::optional<renderer::ComposedMapFrame> composed;
             if (ui_view) {
@@ -82,6 +90,11 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
 #if !defined(__SWITCH__) || defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
     runtime.setFrameCompositor([&runtime](PS2PresentationFrameView legacy) -> std::optional<PS2OwnedPresentationFrame> {
         auto snap = map_view::CaptureNative(runtime);
+        if (snap && snap->indices_skipped && snap->indices.empty()) {
+            map_view::RequestFullIndices();  // CPU composition needs indices: next submission
+            map_view::PublishComposedLayout(runtime, nullptr);
+            return std::nullopt;
+        }
         if (!snap || snap->indices.empty() || snap->layout.output.width == 0) {
             map_view::PublishComposedLayout(runtime, nullptr);
             if (map_view::IsNativeMode(runtime) && map_view::IsMapActive(runtime)) {

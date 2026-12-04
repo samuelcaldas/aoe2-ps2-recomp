@@ -1,5 +1,7 @@
 // Observation owns snapshot bytes; guest execution must be stopped for teardown.
 #include "map_view_observation_private.hpp"
+#include <aoe2/game_hooks/map_gpu_capture.hpp>
+#include <aoe2/game_hooks/map_palette_normalizer.hpp>
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -198,36 +200,26 @@ void PublishSnapshot(uint8_t* ram, State& state, const Relocation& r, Snapshot s
     const uint32_t pitch = r.layout.pitch ? r.layout.pitch : ((w + 15u) & ~15u);
     const uint32_t upload_rows = (h + 3u) & ~3u;
     const uint32_t upload_bytes = pitch * upload_rows;
-    auto* indices = Bytes(ram, snap.source, upload_bytes);
-    snap.indices.assign(indices, indices+upload_bytes);
+    // GPU frames need only palette + layout; skip the 1.3 MB copy, hash, histogram and logs.
+    const bool palette_only = map_gpu::Enabled() && !FullIndicesRequested();
+    if (!palette_only) {
+        auto* indices = Bytes(ram, snap.source, upload_bytes);
+        snap.indices.assign(indices, indices+upload_bytes);
+    }
+    snap.indices_skipped = palette_only;
     if (snap.palette_source) {
         std::memcpy(snap.palette.data(), Bytes(ram, snap.palette_source, 1024), 1024);
     }
-    bool all_zero = true;
-    for (uint8_t b : snap.palette) {
-        if (b != 0) { all_zero = false; break; }
-    }
-    if (all_zero && state.has_last_palette) {
-        std::memcpy(snap.palette.data(), state.last_palette.data(), 1024);
-    } else if (!all_zero) {
-        size_t opaque_count = 0;
-        for (size_t i = 0; i < 256; ++i) {
-            opaque_count += (snap.palette[i * 4 + 3] != 0);
-        }
-        if (opaque_count == 0) {
-            for (size_t i = 0; i < 256; ++i) {
-                if (snap.palette[i * 4 + 0] != 0 || snap.palette[i * 4 + 1] != 0 || snap.palette[i * 4 + 2] != 0) {
-                    snap.palette[i * 4 + 3] = 0x80;
-                }
-            }
-        }
-        std::memcpy(state.last_palette.data(), snap.palette.data(), 1024);
-        state.has_last_palette = true;
-    }
+    NormalizeMapPalette(snap.palette, state.last_palette, state.has_last_palette);
     snap.width = w; snap.height = h; snap.pitch = pitch; snap.upload_rows = upload_rows;
     snap.layout = state.lease ? r.active_layout : renderer::MapViewLayout::ForOutput(w, h == 262 ? 448 : h);
-    snap.indices_hash = Hash(snap.indices.data(), snap.indices.size());
     snap.palette_hash = Hash(snap.palette.data(), snap.palette.size());
+    if (palette_only) {
+        std::lock_guard lock(mutex);
+        state.snapshot = std::move(snap);
+        return;
+    }
+    snap.indices_hash = Hash(snap.indices.data(), snap.indices.size());
     size_t nonzero_indices = 0;
     std::array<uint64_t, 256> index_counts{};
     for (uint32_t row = 0; row < h; ++row) {
