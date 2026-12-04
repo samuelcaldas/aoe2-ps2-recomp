@@ -4,7 +4,7 @@ Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is av
 
 | Events | Observed producer and fields |
 | --- | --- |
-| `viewport`, `memory-blit` | KCET viewport (`0x21A960`) and guest memory blit (`0x21B130`). Source and target view IDs and backing bases, source format, pitch and palette object, flags and rectangle pointers. |
+| `viewport`, `memory-blit` | KCET viewport (`0x21A960`) and guest memory blit (`0x21B130`). Source and target view IDs and backing bases, source format, pitch and palette object, flags and rectangle pointers. The memory blit also reports the color-key descriptor and key or fill value. |
 | `upload`, `palette-pack` | KCET pixel transfer (`0x21DF50`) records source, GS base pointer, format, extent and offset. Palette packing (`0x21B560`) records the input pointer and slot argument before swizzle. |
 | `indexed-quad`, `quad`, `fill`, `target-state` | Packet builders at `0x21C990`, `0x21CFB0`, `0x21D2C0` and `0x21E370`, respectively. The indexed-quad record decodes texture and CLUT base pointers and the texture format. Other builders record the raw arguments for correlation. The indexed-quad builder also accepts direct-color textures. |
 | `font-transfer` | Candidate guest font-transfer entry at `0x224B90`. The caller and subsequent upload can be correlated by sequence. |
@@ -42,13 +42,15 @@ In the Random Map attempt, 3,532 draws through `0x21C990` used format `0x13`, te
 
 ## Additional PC checkpoints
 
-The earlier standard Release run in `build/task-3-gameplay-run/` reached the main menu, the Single Player submenu and Random Map setup. The screenshot montage is `.playwright-mcp/pc/task-3-round1-prior.png`. The matching `driver.log` gives byte offsets into `run.log`. Each interval ends at a visually confirmed checkpoint and can include the transition from its previous screen.
+The standard Release run in `build/task-3-gameplay-run/` reached the main menu, the Single Player submenu and Random Map setup. The screenshot montage is `.playwright-mcp/pc/task-3-round1-prior.png`. The matching `driver.log` gives byte offsets into `run.log`. Counts are for complete trace records in each half-open byte interval. Each interval includes the transition from the preceding checkpoint.
 
-| Checkpoint | Previous checkpoint | Submits | Viewport | Indexed quad | Upload | Shape draw |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Main menu | On-screen keyboard | 763 | 802 | 2,273 | 209 | 82 |
-| Single Player | Main menu | 364 | 364 | 795 | 67 | 39 |
-| Random Map setup | Single Player | 405 | 442 | 1,337 | 501 | 292 |
+| Checkpoint | Log byte interval | Submits | Viewport | Quad | Indexed quad | Fill | Memory blit | Upload | Palette pack | Shape draw |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Select Player | 606272–909798 | 204 | 204 | 204 | 408 | 0 | 0 | 0 | 0 | 0 |
+| On-screen keyboard | 909798–2205660 | 806 | 807 | 807 | 2,167 | 0 | 0 | 79 | 0 | 4 |
+| Main menu | 2205660–3545174 | 763 | 802 | 798 | 2,273 | 4 | 0 | 209 | 5 | 82 |
+| Single Player | 3545174–4118887 | 364 | 364 | 364 | 795 | 0 | 0 | 67 | 0 | 39 |
+| Random Map setup | 4118887–4972321 | 405 | 442 | 439 | 1,337 | 3 | 0 | 501 | 5 | 292 |
 
 The later checkpoints labeled settings, map, pause and resume in that run still showed Random Map setup. No gameplay, minimap, HUD or pause coverage is attributed to those intervals.
 
