@@ -2,6 +2,8 @@
 // Shared GLES helpers for the renderer's GL users (map renderer, map composer).
 // Include after gles_functions.hpp so the gl* names resolve through the EGL table.
 
+#include <EGL/egl.h>
+
 #include <string_view>
 
 namespace aoe2::renderer::gles {
@@ -62,6 +64,17 @@ public:
         if (ui_) {
             const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
             if (version && std::string_view(version).starts_with("OpenGL ES 3.")) {
+                bind_sampler_ = reinterpret_cast<BindSampler>(eglGetProcAddress("glBindSampler"));
+                if (!bind_sampler_) {
+                    ready_ = false;
+                    return;
+                }
+                for (GLuint unit = 0; unit < 2; ++unit) {
+                    glActiveTexture(GL_TEXTURE0 + unit);
+                    glGetIntegerv(sampler_binding, &samplers_[unit]);
+                    bind_sampler_(unit, 0);
+                }
+                glActiveTexture(GL_TEXTURE0);
                 es3_ = true;
                 discard_ = glIsEnabled(rasterizer_discard);
                 glDisable(rasterizer_discard);
@@ -77,6 +90,8 @@ public:
             }
         }
     }
+    bool Ready() const { return ready_; }
+
     ~GlStateGuard() {
         for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
         for (GLuint i = 0; i < 4; ++i) {
@@ -85,6 +100,7 @@ public:
         }
         glBindFramebuffer(GL_FRAMEBUFFER, GLuint(framebuffer_));
         if (es3_) {
+            for (GLuint unit = 0; unit < 2; ++unit) bind_sampler_(unit, GLuint(samplers_[unit]));
             glBindFramebuffer(read_framebuffer, GLuint(read_framebuffer_));
             Toggle(rasterizer_discard, discard_);
             for (const auto& buffer : pixel_buffers_) glBindBuffer(buffer.target, GLuint(buffer.saved));
@@ -125,7 +141,11 @@ private:
         {0x0CF2}, {0x0CF3}, {0x0CF4}, // GL_UNPACK_ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS
     };
     const bool ui_;
-    bool es3_ = false;
+    using BindSampler = void (GL_APIENTRY *)(GLuint, GLuint);
+    static constexpr GLenum sampler_binding = 0x8919; // GL_SAMPLER_BINDING
+    BindSampler bind_sampler_ = nullptr;
+    GLint samplers_[2]{};
+    bool ready_ = true, es3_ = false;
     GLboolean discard_ = GL_FALSE;
     GLint read_framebuffer_ = 0;
 

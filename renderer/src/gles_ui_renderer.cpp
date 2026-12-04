@@ -320,6 +320,7 @@ bool GlesUiRenderer::render(const UiDrawList& list) {
     if (!pipeline_.program) return false;
     clear_resources();
     const gles::GlStateGuard guard(gles::GlStateGuard::Pass::Ui);
+    if (!guard.Ready()) return false;
     for (const auto& command : list.Commands()) {
         if (std::holds_alternative<UiUnsupported>(command)) return false;
     }
@@ -362,6 +363,7 @@ bool GlesUiRenderer::read_rgba(UiKey key, std::span<UiColor> out) const {
     const auto& surface = resources_.surfaces.at(key);
     if (out.size() < size_t(surface.width) * surface.height) return false;
     const gles::GlStateGuard guard(gles::GlStateGuard::Pass::Ui);
+    if (!guard.Ready()) return false;
     glBindFramebuffer(GL_FRAMEBUFFER, pipeline_.framebuffer);
     const bool attached = attach(surface);
     if (attached) {

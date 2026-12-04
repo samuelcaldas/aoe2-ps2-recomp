@@ -2,6 +2,7 @@
 
 #if defined(AOE2_HAS_GLES)
 #include <aoe2/renderer/gles_context.hpp>
+#include <aoe2/renderer/gles_map_composer.hpp>
 #include <aoe2/renderer/gles_ui_renderer.hpp>
 
 #include "ui_reference_rasterizer.hpp"
@@ -123,6 +124,11 @@ void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
                               GL_PACK_SKIP_ROWS, GL_UNPACK_SKIP_ROWS,
                               GL_PACK_SKIP_PIXELS, GL_UNPACK_SKIP_PIXELS};
     for (const auto parameter : parameters) glPixelStorei(parameter, 83);
+    GLuint sampler = 0;
+    glGenSamplers(1, &sampler);
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
+    glBindSampler(0, sampler);
+    glBindSampler(1, sampler);
     glEnable(GL_RASTERIZER_DISCARD);
 
     compare(renderer, list);
@@ -141,10 +147,40 @@ void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
         check(value == 83, "pixel store state");
         glPixelStorei(parameter, 0);
     }
+    for (GLuint unit = 0; unit < 2; ++unit) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glGetIntegerv(GL_SAMPLER_BINDING, &binding);
+        check(binding == GLint(sampler), "sampler binding state");
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glDeleteSamplers(1, &sampler);
     glDisable(GL_RASTERIZER_DISCARD);
     glDeleteBuffers(2, buffers);
     glDeleteFramebuffers(1, &read_framebuffer);
     check(glGetError() == GL_NO_ERROR, "restoring ES3 state");
+}
+
+void test_legacy_map_bindings() {
+    GlesMapComposer composer;
+    check(composer.Initialize(), "initialize legacy map composer");
+    GLuint textures[4]{};
+    glGenTextures(4, textures);
+    for (GLuint unit = 0; unit < 4; ++unit) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, textures[unit]);
+    }
+    check(composer.Clear(640, 448), "legacy map clear");
+    GLint active = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    check(active == GL_TEXTURE3, "legacy active texture state");
+    for (GLuint unit = 0; unit < 4; ++unit) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        GLint binding = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+        check(binding == (unit == 0 ? GLint(textures[0]) : 0), "legacy map texture state");
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glDeleteTextures(4, textures);
 }
 
 void test_state(GlesUiRenderer& renderer, const UiDrawList& list) {
@@ -195,6 +231,7 @@ int main(int argc, char** argv) {
         if (argc == 2 && !request_es2) write_frame(renderer, argv[1]);
         const std::string_view version(reinterpret_cast<const char*>(glGetString(GL_VERSION)));
         if (version.starts_with("OpenGL ES 3.")) test_es3_state(renderer, list);
+        test_legacy_map_bindings();
         test_state(renderer, list);
         test_draw_counts(renderer);
         test_sampling(renderer);
