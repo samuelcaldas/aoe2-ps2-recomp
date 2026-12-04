@@ -19,6 +19,7 @@ SUPPORT = r'''
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 struct R5900Context {
     uint32_t pc = 0;
@@ -37,6 +38,11 @@ inline bool Ps2IsUncachedRamMirrorAddress(uint32_t address) { return address >= 
 inline bool Ps2IsKseg01Address(uint32_t address) { return address >> 30 == 2; }
 inline uint32_t Ps2DirectMappedPhysicalAddress(uint32_t address) { return address & 0x1fffffff; }
 inline const uint8_t* getConstMemPtr(uint8_t* ram, uint32_t address) { return ram + address; }
+inline bool ps2ResolveGuestPointer(uint32_t address, uint32_t& offset, bool& scratch) {
+    offset = address;
+    scratch = false;
+    return address < PS2_RAM_SIZE;
+}
 class PS2Runtime {
 public:
     using RecompiledFunction = void (*)(uint8_t*, R5900Context*, PS2Runtime*);
@@ -45,13 +51,16 @@ public:
     unsigned lookups = 0;
     bool hasFunction(uint32_t address) const { return address != 0x224b90; }
     unsigned replacements = 0;
+    unsigned forwards = 0;
+    std::unordered_map<uint32_t, RecompiledFunction> observers;
     RecompiledFunction submit = nullptr;
     RecompiledFunction lookupFunction(uint32_t) {
         ++lookups;
-        return [](uint8_t*, R5900Context*, PS2Runtime*) {};
+        return [](uint8_t*, R5900Context*, PS2Runtime* runtime) { ++runtime->forwards; };
     }
     bool replaceFunction(uint32_t address, RecompiledFunction replacement) {
         ++replacements;
+        observers[address] = replacement;
         if (address == 0x388010) submit = replacement;
         return true;
     }
@@ -62,9 +71,14 @@ public:
     void setPresentationCallback(PresentationCallback callback, void*) { presentation_callback = callback; }
     struct Memory {
         std::vector<uint8_t> bytes = std::vector<uint8_t>(0x2000000);
+        uint8_t* getGSVRAM() { return bytes.data(); }
         uint8_t* getRDRAM() { return bytes.data(); }
     } memory_storage;
     Memory& memory() { return memory_storage; }
+    struct Gs {
+        std::vector<unsigned> getDebugHistory() { return {}; }
+    };
+    Gs gs() { return {}; }
 };
 #define PS2_REGISTER_GAME_OVERRIDE(...)
 namespace aoe2::game_hooks::gpu {
@@ -114,6 +128,8 @@ const aoe2::input::HudInverseMapper* active_mapper = nullptr;
 void SetActiveHudMapper(const aoe2::input::HudInverseMapper* mapper) { active_mapper = mapper; }
 }
 #include "kcet_gpu_module.cpp"
+#define AOE2_LEGACY_SHAPE_TRACE
+#include "aoe2_shape_trace.cpp"
 #include "raylib.h"
 #include <sstream>
 int main(int, char** arguments) {
@@ -133,7 +149,27 @@ int main(int, char** arguments) {
     InstallNativeGpu(runtime);
     std::cout.rdbuf(previous);
     const std::string check(arguments[1]);
+    if (check == "trace-off" || check == "shape-trace") InstallShapeTrace(runtime);
     if (check == "trace-off") return runtime.lookups || runtime.replacements || runtime.presentation_callback;
+    if (check == "shape-trace") {
+        auto* ram = runtime.memory().getRDRAM();
+        R5900Context ctx{};
+        ctx.r[4][0] = 0x100;
+        ctx.r[5][0] = 0x200;
+        ctx.r[6][0] = 123;
+        std::memcpy(ram + 0x200, "fixture.slp", sizeof("fixture.slp"));
+        ctx.pc = 0x25d6d0;
+        runtime.observers.at(ctx.pc)(ram, &ctx, &runtime);
+        ctx.r[6][0] = 5;
+        for (auto entry : {0x25e640u, 0x25eb10u, 0x123450u}) {
+            ctx.pc = entry + 4;
+            runtime.observers.at(entry)(ram, &ctx, &runtime);
+            ctx.pc = entry;
+            runtime.observers.at(entry)(ram, &ctx, &runtime);
+        }
+        runtime.presentation_callback(runtime, nullptr);
+        return runtime.forwards != 7;
+    }
     if (check == "trace-on") {
         if (runtime.lookups != uiHooks.size() - 1 || runtime.replacements != uiHooks.size() - 1 ||
             !runtime.submit || !runtime.presentation_callback) return 1;
@@ -214,15 +250,20 @@ class TestGpuPresentationFallback(unittest.TestCase):
         offsets = struct.pack("<I", 8256) * 1024
         (interface / "50102.slp").write_bytes(header + frame + outlines + offsets + commands)
 
-    def check_fallback(self, check, trace=None):
+    def check_fallback(self, check, trace=None, legacy=False):
         env = dict(os.environ)
         env.pop("AOE2_UI_COVERAGE_TRACE", None)
+        for name in ("AOE2_SHAPE_TRACE", "AOE2_SHAPE_TRACE_DRAWS", "AOE2_SHAPE_TRACE_EXTRA",
+                     "AOE2_SHAPE_TRACE_PIXELS"):
+            env.pop(name, None)
+        if legacy:
+            env.update(AOE2_SHAPE_TRACE="1", AOE2_SHAPE_TRACE_EXTRA="0x25eb10,0x123450")
         if trace is not None:
             env["AOE2_UI_COVERAGE_TRACE"] = trace
         result = subprocess.run([str(self.executable), check], cwd=self.staging, env=env,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stderr
+        return result.stdout + result.stderr
 
     def test_disabled_trace_installs_no_observers(self):
         for setting in (None, "0"):
@@ -236,6 +277,18 @@ class TestGpuPresentationFallback(unittest.TestCase):
         self.assertEqual(len(events), 2)
         self.assertIn("seq=1 submit=1 event=submit ra=001853c4", events[0])
         self.assertIn("seq=2 submit=1 event=present ra=? size=640x448 frame=1", events[1])
+
+    def test_shape_trace_forwards_entries_and_resumes_with_legacy_enabled(self):
+        log = self.check_fallback("shape-trace", "1", legacy=True)
+        events = [line for line in log.splitlines() if " seq=" in line]
+        self.assertEqual(len(events), 5)
+        self.assertIn("seq=1 submit=0 event=shape-load", events[0])
+        for seq, producer in enumerate(("0025e640", "0025eb10", "00123450"), 2):
+            self.assertIn(f"seq={seq} submit=0 event=shape-draw", events[seq - 1])
+            self.assertIn(f'producer={producer}', events[seq - 1])
+            self.assertIn('identity="fixture.slp#123"', events[seq - 1])
+        self.assertIn("seq=5 submit=0 event=present", events[-1])
+        self.assertIn("[shape-trace] draws=6", log)
 
     def test_unmapped_assets_do_not_cover_functional_guest_hud(self):
         self.check_fallback("overlay")
