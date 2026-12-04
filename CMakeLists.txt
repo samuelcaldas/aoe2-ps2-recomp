@@ -102,6 +102,7 @@ target_include_directories(aoe2_interfaces PUBLIC
     gpu/include
     tests/cpp
 )
+option(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS "Enable experimental native map/UI renderer in place of GS presentation" OFF)
 if(NINTENDO_SWITCH)
     target_include_directories(aoe2_interfaces PUBLIC /opt/devkitpro/portlibs/switch/include)
     target_link_libraries(aoe2_interfaces PUBLIC EGL GLESv2)
@@ -115,6 +116,10 @@ else()
             target_include_directories(aoe2_interfaces PUBLIC ${EGL_INCLUDE_DIRS} ${GLESv2_INCLUDE_DIRS})
             target_link_libraries(aoe2_interfaces PUBLIC ${EGL_LIBRARIES} ${GLESv2_LIBRARIES})
         endif()
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND AOE2_EXPERIMENTAL_NATIVE_GRAPHICS
+            AND NOT (EGL_FOUND AND GLESv2_FOUND))
+        message(FATAL_ERROR "Experimental native graphics on Linux requires pkg-config modules egl and glesv2")
     endif()
 endif()
 
@@ -157,7 +162,6 @@ option(AOE2_BUILD_GAME "Build the playable recompiled game runner (aoe2_game)" O
 option(AOE2_ENABLE_HD_ASSETS "Enable optional HD asset loader initialization" OFF)
 option(AOE2_MODULAR_OVERLAYS "Build overlays as separate loadable payloads/modules instead of monolithic linking" OFF)
 option(AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT "Enable experimental expanded map viewport hooks" OFF)
-option(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS "Enable experimental native map/UI renderer in place of GS presentation" OFF)
 if(NINTENDO_SWITCH)
     set(AOE2_MODULAR_OVERLAYS ON CACHE BOOL "Build modular overlays on Switch" FORCE)
 endif()

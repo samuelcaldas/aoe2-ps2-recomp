@@ -198,6 +198,13 @@ def ensure_nro_icon(args: argparse.Namespace) -> None:
         print(result.stdout.strip(), flush=True)
 
 
+def check_graphics_options(platform: str, expanded_viewport: bool, native_graphics: bool) -> None:
+    if expanded_viewport and platform != "switch":
+        raise PreflightError("--experimental-expanded-viewport is available only for Switch")
+    if native_graphics and platform not in ("desktop", "switch"):
+        raise PreflightError("--experimental-native-graphics is available only for desktop and Switch")
+
+
 def check_preflight(args: argparse.Namespace) -> None:
     """Fail fast before any heavy work; raises PreflightError."""
     if shutil.which("docker") is None:
@@ -211,8 +218,8 @@ def check_preflight(args: argparse.Namespace) -> None:
         raise PreflightError("--jobs must be at least 1")
     ensure_disc_extracted(args)
     ensure_nro_icon(args)
-    if (args.experimental_expanded_viewport or args.experimental_native_graphics) and canonical_platform_name(args.platform) != "switch":
-        raise PreflightError("experimental graphics options are available only for Switch")
+    check_graphics_options(canonical_platform_name(args.platform), args.experimental_expanded_viewport,
+                           args.experimental_native_graphics)
     if not getattr(args, "dry_run", False):
         ensure_container_clean(container_name_for(args))
 
@@ -291,18 +298,19 @@ def build_script(
     commands = list(spec.commands)
     if test:
         commands.extend(spec.test_commands)
-    graphics_options = []
-    is_switch = "docker-switch" in spec.build_dir
-    if (experimental_expanded_viewport or experimental_native_graphics) and not is_switch:
-        raise PreflightError("experimental graphics options are available only for Switch")
-    if is_switch:
-        graphics_options.extend((
-            "-DAOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=" + ("ON" if experimental_expanded_viewport else "OFF"),
+    is_switch = spec.dockerfile.endswith("switch/Dockerfile")
+    platform = "android" if spec.dockerfile.endswith("android/Dockerfile") else ("switch" if is_switch else "desktop")
+    check_graphics_options(platform, experimental_expanded_viewport, experimental_native_graphics)
+    if platform in ("desktop", "switch"):
+        graphics_options = [
             "-DAOE2_EXPERIMENTAL_NATIVE_GRAPHICS=" + ("ON" if experimental_native_graphics else "OFF"),
-        ))
+        ]
+        if is_switch:
+            graphics_options.append(
+                "-DAOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=" + ("ON" if experimental_expanded_viewport else "OFF")
+            )
         configure_index = next(i for i, command in enumerate(commands) if command.startswith("cmake -S "))
         commands[configure_index] += " " + shlex.join(graphics_options)
-    platform = "android" if spec.dockerfile.endswith("android/Dockerfile") else ("switch" if is_switch else "desktop")
     if spec.dockerfile.endswith("android/Dockerfile"):
         android_command_index = next(i for i, command in enumerate(commands) if "gradle --build-cache" in command)
         commands[android_command_index] += (
@@ -364,7 +372,7 @@ def parse_args(argv: list) -> argparse.Namespace:
     parser.add_argument("--experimental-expanded-viewport", action="store_true",
                         help="enable AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT (Switch only)")
     parser.add_argument("--experimental-native-graphics", action="store_true",
-                        help="enable AOE2_EXPERIMENTAL_NATIVE_GRAPHICS (Switch only)")
+                        help="enable AOE2_EXPERIMENTAL_NATIVE_GRAPHICS (desktop/pc and Switch)")
     parser.add_argument("--skip-extract", action="store_true", help="do not extract the owned ISO before building")
     parser.add_argument("--dry-run", action="store_true", help="print the docker commands without running them")
     args = parser.parse_args(argv)

@@ -201,6 +201,12 @@ class TestDockerBuildCommands(unittest.TestCase):
         with self.assertRaises(docker_build.PreflightError):
             docker_build.select_spec("android", diagnostics=True)
 
+    def test_pc_alias_passes_native_graphics_option(self):
+        spec = docker_build.select_spec("pc", diagnostics=False)
+        script = docker_build.build_script(spec, jobs=2, experimental_native_graphics=True)
+        self.assertIn("-DAOE2_EXPERIMENTAL_NATIVE_GRAPHICS=ON", script)
+        self.assertIn("-DAOE2_EXPERIMENTAL_NATIVE_GRAPHICS=OFF", build_script_for(spec))
+
     def test_switch_graphics_options_are_build_time_opt_ins(self):
         args = docker_build.parse_args([
             "--platform", "switch", "--experimental-expanded-viewport", "--experimental-native-graphics"
