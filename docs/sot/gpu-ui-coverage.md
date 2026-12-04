@@ -67,6 +67,22 @@ The ordered trace gives these producer correlations for the same intervals.
 
 The later checkpoints labeled settings, map, pause and resume in that run still showed Random Map setup. No gameplay, minimap, HUD or pause coverage is attributed to those intervals.
 
+## Settled dialog and lobby observations
+
+A separate PC Release run captured the Options dialog and the Game Settings dialog, then returned to the Random Map lobby. The lobby stayed visible after Start Game. The inspected captures are `.playwright-mcp/pc/task-3-round1-present-review.png` and `.playwright-mcp/pc/task-3-round1-start-review.png`. Counts below use complete trace records between captures of the same screen, from the end of the first screenshot to the start of the second. The offsets refer to `build/task-3-round1-present/run.log` and are recorded in its sibling `checkpoints` file.
+
+| Visible screen | Log byte interval | Host presents | Guest submits | Viewports | Quads | Indexed-quad builder | Texture uploads | CLUT uploads | Fills | Memory blits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Options | 2500839–2589011 | 60 | 50 | 50 | 50 | 124 | 24 | 0 | 0 | 0 |
+| Game Settings | 5384118–5547640 | 120 | 100 | 100 | 100 | 200 | 0 | 0 | 0 | 0 |
+| Random Map lobby after Start Game | 8691138–9402116 | 720 | 0 | 0 | 0 | 1,803 | 0 | 0 | 0 | 0 |
+
+- **Options.** All 24 uploads were format `0x13` at 640×448 to `0x28C0` from return address `0x25EFEC`. The corresponding 24 indexed-quad calls from `0x25F108` referenced that base and CLUT `0x1F08`. Another 50 calls referenced `0x1E00` and CLUT `0x1F40`. The remaining 50 used direct color.
+- **Game Settings.** The indexed-quad builder recorded 100 format-`0x13` references to `0x1E00` and CLUT `0x1F40`, plus 100 direct-color calls split evenly between bases `0x0000` and `0x0A00`. The interval had no shape draws or uploads. The initial population of that dialog's surfaces lies outside the sampled interval.
+- **Lobby after Start Game.** The builder recorded 601 calls for each of three references. One was indexed at `0x1E00` with CLUT `0x1F40`. The other two were direct-color at `0x1E80` and `0x0A00`. These calls continued with the submission counter unchanged. The screenshots still showed the lobby with Start Game highlighted.
+
+The repeated texture references establish which packet builders ran while each dialog was visible. The trace leaves pixel-level attribution, copies outside `0x21B130`, and the source of the direct-color surfaces open.
+
 ## Remaining coverage
 
 GPU-only acceptance is open until inspected PC frames show GPU-rasterized menus, map and HUD without CPU or GS visual fallback. The guest submission intervals help correlate producers and state changes. Direct DMA, hardware or virtual cursor composition, and the FMV display route still need independent observation. See the [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md).
