@@ -47,16 +47,16 @@ UiColor Color(uint32_t word) {
     return {uint8_t(word), uint8_t(word >> 8), uint8_t(word >> 16), uint8_t(word >> 24)};
 }
 
-UiKey Target() {
+UiKey Target(uint32_t base) {
     // GS FRAME base units are 8 KiB and texture base units are 256 bytes.
-    return (uint64_t{1} << 63) | targetBase;
+    return (uint64_t{1} << 63) | base;
 }
 
 bool Draw(ClipRect destination, std::variant<UiFill, UiTexture> operation) {
-    if (!pending.Surfaces().contains(Target()))
-        pending.RegisterSurface(Target(), {uint32_t(targetClip.right), uint32_t(targetClip.bottom),
+    if (!pending.Surfaces().contains(Target(targetBase)))
+        pending.RegisterSurface(Target(targetBase), {uint32_t(targetClip.right), uint32_t(targetClip.bottom),
                                           UiFormat::RenderTarget, {}});
-    return pending.Add({Target(), destination, targetClip, operation});
+    return pending.Add({Target(targetBase), destination, targetClip, operation});
 }
 
 bool Upload(const uint8_t* ram, const R5900Context& ctx) {
@@ -139,17 +139,26 @@ bool Quad(const uint8_t* ram, const R5900Context& ctx, bool points) {
     return Draw(*destination, UiTexture{version.key, *crop, palette, std::nullopt, Color(getRegU32(&ctx, 7))});
 }
 
-void Publish() {
+} // namespace
+
+void Submit(uint64_t pmode, uint64_t dispfb1, uint64_t dispfb2) {
+    if (!Enabled()) return;
+    std::optional<UiKey> displayTarget;
+    const auto circuits = pmode & 3;
+    if (circuits == 1 || circuits == 2) {
+        const auto dispfb = circuits == 1 ? dispfb1 : dispfb2;
+        // Cropped output and dual-circuit composition need their own GPU passes.
+        if (((dispfb >> 9) & 0x3f) && ((dispfb >> 32) & 0x3fffff) == 0)
+            displayTarget = Target(dispfb & 0x1ff);
+    }
     if (std::exchange(overflow, false)) pending.Add(UiUnsupported{UiIssue::Capacity, 0});
     for (const auto producer : missingHooks)
         pending.Add(UiUnsupported{UiIssue::MissingHook, producer});
-    auto next = std::make_shared<const Frame>(Frame{++generation, std::exchange(pending, {})});
+    auto next = std::make_shared<const Frame>(Frame{++generation, std::exchange(pending, {}), displayTarget});
     frameBytes = 0;
     std::lock_guard lock(publishedMutex);
     published.swap(next);
 }
-
-} // namespace
 
 bool Enabled() {
     static const bool enabled = RuntimeSettings::Get("AOE2_GPU_UI") == "1";
@@ -167,10 +176,6 @@ std::shared_ptr<const Frame> LatestFrame() {
 
 void Observe(Entry entry, const uint8_t* ram, const R5900Context& ctx) {
     if (!Enabled()) return;
-    if (entry == Entry::Submit) {
-        Publish();
-        return;
-    }
     const bool room = pending.Commands().size() < maxCommands;
     if (!room && entry != Entry::Upload && entry != Entry::TargetState) {
         overflow = true;

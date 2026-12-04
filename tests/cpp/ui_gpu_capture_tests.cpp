@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
         GlesContext context;
         if (!context.Initialize(8, 8)) return 77;
         std::thread guest([&] {
-            reg(5, 0);
+            reg(5, 1 << 11);
             reg(7, 8);
             reg(8, 8);
             call(Entry::TargetState, 0x21e370);
@@ -42,7 +42,13 @@ int main(int argc, char** argv) {
             reg(6, 0x805c29eb);
             reg(7, 200);
             call(Entry::Fill, 0x21d2c0);
-            call(Entry::Submit, 0x388010);
+            reg(5, 0);
+            reg(7, 8);
+            call(Entry::TargetState, 0x21e370);
+            reg(6, 0x80ff0000);
+            reg(7, 200);
+            call(Entry::Fill, 0x21d2c0);
+            Submit(2, 1 << 9, (1 << 9) | 1); // Circuit 2 scans base 1; the last draw targets base 0.
         });
         guest.join();
 
@@ -50,10 +56,12 @@ int main(int argc, char** argv) {
         assert(frame && frame->generation == 1);
         GlesUiRenderer renderer;
         assert(renderer.initialize());
-        const auto output = renderer.render_for_display(frame->draws);
+        const auto output = renderer.render_for_display(frame->draws, frame->displayTarget);
         assert(output && output->texture && output->width == 8 && output->height == 8);
         const auto key = std::get<UiDraw>(frame->draws.Commands().front()).target;
         std::vector<UiColor> actual(64);
+        assert(frame->draws.Surfaces().size() == 2 && frame->displayTarget == key);
+        assert(output->texture == renderer.target_texture(key));
         assert(renderer.read_rgba(key, actual));
         assert(actual == std::vector<UiColor>(64, UiColor{235, 41, 92, 128}));
         return 0;
@@ -90,7 +98,7 @@ int main(int argc, char** argv) {
     call(Entry::MemoryBlit, 0x21b130);
     MissingHook(0x21c990);
     assert(!LatestFrame());
-    call(Entry::Submit, 0x388010);
+    Submit(1, 1 << 9, 0);
     if (!Enabled()) {
         assert(!LatestFrame());
         return 0;
@@ -115,9 +123,9 @@ int main(int argc, char** argv) {
     assert(std::get<UiUnsupported>(commands[6]).issue == UiIssue::MissingHook);
 
     call(Entry::Quad, 0x21cfb0);
-    call(Entry::Submit, 0x388010);
+    Submit(3, 1 << 9, (1 << 9) | 1);
     const auto second = LatestFrame();
-    assert(second->generation == 2 && second->draws.Commands().size() == 2);
+    assert(second->generation == 2 && !second->displayTarget && second->draws.Commands().size() == 2);
     assert(second->draws.Surfaces().contains(source(2)));
     assert(first->draws.Commands().size() == 7);
 
@@ -163,10 +171,10 @@ int main(int argc, char** argv) {
     reg(8, 220);
     reg(9, 240);
     call(Entry::IndexedQuad, 0x21c990);
-    call(Entry::Submit, 0x388010);
+    Submit(1, (uint64_t{1} << 32) | (1 << 9) | 1, 0);
     const auto third = LatestFrame();
     const auto& indexedCommands = third->draws.Commands();
-    assert(third->generation == 3 && indexedCommands.size() == 4);
+    assert(third->generation == 3 && !third->displayTarget && indexedCommands.size() == 4);
     const auto& indexed = std::get<UiDraw>(indexedCommands[0]);
     const auto& texture = std::get<UiTexture>(indexed.operation);
     assert(indexed.target != std::get<UiDraw>(commands[0]).target);

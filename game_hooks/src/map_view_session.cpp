@@ -45,7 +45,7 @@ public:
 
         const auto frame = ui_gpu::LatestFrame();
         if (frame && generation_ != frame->generation) {
-            const auto output = renderer_.render_for_display(frame->draws);
+            const auto output = renderer_.render_for_display(frame->draws, frame->displayTarget);
             if (!output) {
                 throw std::runtime_error("GPU UI presentation rejected captured generation " +
                                          std::to_string(frame->generation));

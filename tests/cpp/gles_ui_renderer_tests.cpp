@@ -88,21 +88,23 @@ void test_draw_counts(GlesUiRenderer& renderer) {
 }
 
 void test_display_handoff(GlesUiRenderer& renderer, const UiDrawList& multi_target) {
-    check(!renderer.render_for_display(multi_target), "ambiguous display target");
+    check(!renderer.render_for_display(multi_target, std::nullopt), "ambiguous display target");
     UiDrawList list;
     check(list.RegisterSurface(7, {3, 2, UiFormat::RenderTarget, {}}), "display target");
-    check(!renderer.render_for_display(list), "empty display target");
+    check(!renderer.render_for_display(list, 7), "empty display target");
     const ClipRect bounds{0, 0, 3, 2};
     const UiColor color{25, 61, 187, 255};
     check(list.Add({7, bounds, bounds, UiFill{color}}), "display draw");
-    const auto frame = renderer.render_for_display(list);
+    const auto frame = renderer.render_for_display(list, 7);
     check(frame && frame->texture && frame->texture == renderer.target_texture(7) &&
           frame->width == 3 && frame->height == 2, "native display texture");
     std::vector<UiColor> pixels(6);
     check(renderer.read_rgba(7, pixels) && pixels == std::vector<UiColor>(6, color),
           "native display pixels");
+    check(list.RegisterSurface(8, {3, 2, UiFormat::RenderTarget, {}}), "undrawn target");
+    check(!renderer.render_for_display(list, 8), "undrawn target exposed a display texture");
     list.Add(UiUnsupported{UiIssue::Shape, 0});
-    check(!renderer.render_for_display(list) && !renderer.target_texture(7),
+    check(!renderer.render_for_display(list, 7) && !renderer.target_texture(7),
           "unsupported producer exposed a display texture");
 }
 

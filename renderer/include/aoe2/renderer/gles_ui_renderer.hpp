@@ -23,7 +23,7 @@ public:
         uint32_t texture, width, height;
     };
     // Present only a supported list with an unambiguous, drawn output.
-    std::optional<DisplayTexture> render_for_display(const UiDrawList& list);
+    std::optional<DisplayTexture> render_for_display(const UiDrawList& list, std::optional<UiKey> output);
     // Borrowed RGBA texture until the next render or teardown. List row 0 is GL row 0.
     uint32_t target_texture(UiKey key) const;
     // Diagnostic readback in list row order.

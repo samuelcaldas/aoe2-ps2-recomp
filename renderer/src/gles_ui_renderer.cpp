@@ -407,19 +407,24 @@ uint32_t GlesUiRenderer::target_texture(UiKey key) const {
 
 namespace aoe2::renderer {
 
-std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display(const UiDrawList& list) {
-    const UiSurface* output = nullptr;
-    UiKey output_key = 0;
-    for (const auto& [key, surface] : list.Surfaces()) {
-        if (surface.format != UiFormat::RenderTarget) continue;
-        if (output || surface.width > 1920 || surface.height > 1080) return std::nullopt;
-        output = &surface;
-        output_key = key;
-    }
-    if (!output || list.Commands().empty() || !render(list)) return std::nullopt;
-    const auto texture = target_texture(output_key);
+std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display(
+        const UiDrawList& list, std::optional<UiKey> output) {
+    if (!output || list.Commands().empty()) return std::nullopt;
+    const auto it = list.Surfaces().find(*output);
+    if (it == list.Surfaces().end()) return std::nullopt;
+    const auto& surface = it->second;
+    if (surface.format != UiFormat::RenderTarget || surface.width > 1920 || surface.height > 1080)
+        return std::nullopt;
+    const bool hasOutputDraw = std::ranges::any_of(list.Commands(), [&](const auto& command) {
+        const auto* draw = std::get_if<UiDraw>(&command);
+        if (!draw || draw->target != *output) return false;
+        const auto area = visible_area(*draw, surface.width, surface.height);
+        return area.left < area.right && area.top < area.bottom;
+    });
+    if (!hasOutputDraw || !render(list)) return std::nullopt;
+    const auto texture = target_texture(*output);
     if (!texture) return std::nullopt;
-    return DisplayTexture{texture, output->width, output->height};
+    return DisplayTexture{texture, surface.width, surface.height};
 }
 
 } // namespace aoe2::renderer

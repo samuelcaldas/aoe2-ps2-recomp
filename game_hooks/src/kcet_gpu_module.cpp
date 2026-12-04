@@ -49,8 +49,14 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     constexpr auto slot = static_cast<size_t>(Entry);
     constexpr auto event = uiHooks[slot].event;
     // The runtime can reenter a generated function at an internal resume PC.
-    if (ctx->pc == uiHooks[slot].address)
-        ui_gpu::Observe(Entry, ram, *ctx);
+    if (ctx->pc == uiHooks[slot].address && ui_gpu::Enabled()) {
+        if constexpr (Entry == UiEntry::Submit) {
+            const auto& gs = runtime->memory().gs();
+            ui_gpu::Submit(gs.pmode, gs.dispfb1, gs.dispfb2);
+        } else {
+            ui_gpu::Observe(Entry, ram, *ctx);
+        }
+    }
     if (coverage::Enabled() && ctx->pc == uiHooks[slot].address) {
         const auto reg = [&](int index) { return getRegU32(ctx, index); };
         if constexpr (Entry == UiEntry::Upload) {
