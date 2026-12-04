@@ -56,6 +56,9 @@ public:
     uint32_t TargetWidth() const noexcept { return width_; }
     uint32_t TargetHeight() const noexcept { return height_; }
     void Teardown();
+    /// Experimental (AOE2_MAP_GPU_CLEAR): clear the target to index 0 at the start of every Render.
+    /// A fresh or resized target is always cleared regardless.
+    void SetClearEachRender(bool enabled) noexcept { clear_each_render_ = enabled; }
 
 private:
     // Indices into uniforms_, in kUniformNames order (gles_map_renderer.cpp).
@@ -71,6 +74,7 @@ private:
     };
 
     bool EnsureTarget(uint32_t width, uint32_t height);
+    void ClearTarget();
     void DrawShape(const MapDrawCommand& command, const MapDrawList& list);
     void DrawFill(const MapDrawCommand& command);
     void DrawQuad(float x0, float y0, float x1, float y1, bool mirror);
@@ -89,6 +93,7 @@ private:
     uint32_t width_ = 0;
     uint32_t height_ = 0;
     uint32_t scratch_texture_ = 0;
+    bool clear_each_render_ = false;
     int32_t uniforms_[kUniformCount] = {};
     std::unordered_map<LutId, uint32_t> lut_textures_;
     std::unordered_map<RegionId, RegionTexture> region_textures_;

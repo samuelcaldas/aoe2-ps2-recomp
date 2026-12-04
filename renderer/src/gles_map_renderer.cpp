@@ -168,10 +168,19 @@ bool GlesMapRenderer::EnsureTarget(uint32_t width, uint32_t height) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target_texture_, 0);
     width_ = width;
     height_ = height;
+    ClearTarget();  // never leave a fresh target uninitialised: index 0 everywhere
     if (scratch_texture_) glDeleteTextures(1, &scratch_texture_);
     scratch_texture_ = NewTexture(GL_RGBA, GLsizei(width), GLsizei(height), nullptr);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+// Clears the bound target framebuffer to palette index 0 (scissor off; caller's guard restores state).
+void GlesMapRenderer::ClearTarget() {
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
 }
 
 void GlesMapRenderer::SetCommandUniforms(const MapDrawCommand& command, bool has_lut) {
@@ -303,6 +312,7 @@ bool GlesMapRenderer::Render(const MapDrawList& list) {
     UploadResources(list);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glViewport(0, 0, GLsizei(width_), GLsizei(height_));
+    if (clear_each_render_) ClearTarget();
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_SCISSOR_TEST);
@@ -365,6 +375,7 @@ bool GlesMapRenderer::EnsureTarget(uint32_t, uint32_t) { return false; }
 void GlesMapRenderer::DrawShape(const MapDrawCommand&, const MapDrawList&) {}
 void GlesMapRenderer::DrawFill(const MapDrawCommand&) {}
 void GlesMapRenderer::DrawQuad(float, float, float, float, bool) {}
+void GlesMapRenderer::ClearTarget() {}
 void GlesMapRenderer::SetCommandUniforms(const MapDrawCommand&, bool) {}
 void GlesMapRenderer::SnapshotDestination(const ClipRect&) {}
 bool GlesMapRenderer::BindLut(LutId) { return false; }

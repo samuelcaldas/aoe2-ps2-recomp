@@ -55,6 +55,10 @@ public:
     }
     ~GlStateGuard() {
         for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
+        // The saved binding belongs to unit 0: restore it there, then clear units 1-3, then
+        // put the caller's active unit back last.
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, GLuint(texture_));
         for (GLenum unit = GL_TEXTURE1; unit <= GL_TEXTURE3; ++unit) {
             glActiveTexture(unit);
             glBindTexture(GL_TEXTURE_2D, 0);
@@ -63,7 +67,6 @@ public:
         glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
         glScissor(scissor_box_[0], scissor_box_[1], scissor_box_[2], scissor_box_[3]);
         glUseProgram(GLuint(program_));
-        glBindTexture(GL_TEXTURE_2D, GLuint(texture_));
         glActiveTexture(GLenum(active_texture_));
         glBindBuffer(GL_ARRAY_BUFFER, GLuint(array_buffer_));
         glClearColor(clear_color_[0], clear_color_[1], clear_color_[2], clear_color_[3]);
