@@ -2,6 +2,8 @@
 // Shared GLES helpers for the renderer's GL users (map renderer, map composer).
 // Include after gles_functions.hpp so the gl* names resolve through the EGL table.
 
+#include <string_view>
+
 namespace aoe2::renderer::gles {
 
 inline GLuint Compile(GLenum type, const char* source) {
@@ -36,13 +38,15 @@ inline GLuint Link(GLuint vertex, GLuint fragment) {
 // vertex attributes unchanged.
 class GlStateGuard {
 public:
-    GlStateGuard() {
+    enum class Pass { Map, Ui };
+
+    explicit GlStateGuard(Pass pass = Pass::Map) : ui_(pass == Pass::Ui) {
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer_);
         glGetIntegerv(GL_VIEWPORT, viewport_);
         glGetIntegerv(GL_SCISSOR_BOX, scissor_box_);
         glGetIntegerv(GL_CURRENT_PROGRAM, &program_);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
-        for (GLuint i = 0; i < 4; ++i) {
+        for (GLuint i = 0; i < (ui_ ? 4u : 1u); ++i) {
             glActiveTexture(GL_TEXTURE0 + i);
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures_[i]);
         }
@@ -55,6 +59,23 @@ public:
         blend_ = glIsEnabled(GL_BLEND);
         depth_ = glIsEnabled(GL_DEPTH_TEST);
         for (GLuint i = 0; i < 2; ++i) SaveAttribute(i);
+        if (ui_) {
+            const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            if (version && std::string_view(version).starts_with("OpenGL ES 3.")) {
+                es3_ = true;
+                discard_ = glIsEnabled(rasterizer_discard);
+                glDisable(rasterizer_discard);
+                glGetIntegerv(read_framebuffer_binding, &read_framebuffer_);
+                for (auto& buffer : pixel_buffers_) {
+                    glGetIntegerv(buffer.binding, &buffer.saved);
+                    glBindBuffer(buffer.target, 0);
+                }
+                for (auto& parameter : pixel_store_) {
+                    glGetIntegerv(parameter.name, &parameter.saved);
+                    glPixelStorei(parameter.name, 0);
+                }
+            }
+        }
     }
     ~GlStateGuard() {
         for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
@@ -63,6 +84,12 @@ public:
             glBindTexture(GL_TEXTURE_2D, GLuint(textures_[i]));
         }
         glBindFramebuffer(GL_FRAMEBUFFER, GLuint(framebuffer_));
+        if (es3_) {
+            glBindFramebuffer(read_framebuffer, GLuint(read_framebuffer_));
+            Toggle(rasterizer_discard, discard_);
+            for (const auto& buffer : pixel_buffers_) glBindBuffer(buffer.target, GLuint(buffer.saved));
+            for (const auto& parameter : pixel_store_) glPixelStorei(parameter.name, parameter.saved);
+        }
         glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
         glScissor(scissor_box_[0], scissor_box_[1], scissor_box_[2], scissor_box_[3]);
         glUseProgram(GLuint(program_));
@@ -77,6 +104,31 @@ public:
     }
 
 private:
+    // GLES 3 tokens are named locally because Switch builds with GLES 2 headers.
+    static constexpr GLenum rasterizer_discard = 0x8C89;
+    static constexpr GLenum read_framebuffer = 0x8CA8;
+    static constexpr GLenum read_framebuffer_binding = 0x8CAA;
+    struct PixelBuffer {
+        GLenum target, binding;
+        GLint saved = 0;
+    };
+    PixelBuffer pixel_buffers_[2]{
+        {0x88EB, 0x88ED}, // GL_PIXEL_PACK_BUFFER, GL_PIXEL_PACK_BUFFER_BINDING
+        {0x88EC, 0x88EF}, // GL_PIXEL_UNPACK_BUFFER, GL_PIXEL_UNPACK_BUFFER_BINDING
+    };
+    struct PixelStore {
+        GLenum name;
+        GLint saved = 0;
+    };
+    PixelStore pixel_store_[6]{
+        {0x0D02}, {0x0D03}, {0x0D04}, // GL_PACK_ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS
+        {0x0CF2}, {0x0CF3}, {0x0CF4}, // GL_UNPACK_ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS
+    };
+    const bool ui_;
+    bool es3_ = false;
+    GLboolean discard_ = GL_FALSE;
+    GLint read_framebuffer_ = 0;
+
     struct Attribute {
         GLint enabled = 0, size = 4, type = GL_FLOAT, normalized = 0, stride = 0, buffer = 0;
         void* pointer = nullptr;

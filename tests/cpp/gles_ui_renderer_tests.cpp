@@ -6,12 +6,13 @@
 
 #include "ui_reference_rasterizer.hpp"
 
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
 
 #include <fstream>
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 
 using namespace aoe2::renderer;
 
@@ -111,6 +112,41 @@ void test_sampling(GlesUiRenderer& renderer) {
     compare(renderer, list);
 }
 
+void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
+    GLuint buffers[2]{}, read_framebuffer = 0;
+    glGenBuffers(2, buffers);
+    glGenFramebuffers(1, &read_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[0]);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffers[1]);
+    const GLenum parameters[]{GL_PACK_ROW_LENGTH, GL_UNPACK_ROW_LENGTH,
+                              GL_PACK_SKIP_ROWS, GL_UNPACK_SKIP_ROWS,
+                              GL_PACK_SKIP_PIXELS, GL_UNPACK_SKIP_PIXELS};
+    for (const auto parameter : parameters) glPixelStorei(parameter, 83);
+    glEnable(GL_RASTERIZER_DISCARD);
+
+    compare(renderer, list);
+
+    check(glIsEnabled(GL_RASTERIZER_DISCARD), "rasterizer discard state");
+    GLint binding = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &binding);
+    check(binding == GLint(buffers[0]), "pack buffer state");
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &binding);
+    check(binding == GLint(buffers[1]), "unpack buffer state");
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &binding);
+    check(binding == GLint(read_framebuffer), "read framebuffer state");
+    for (const auto parameter : parameters) {
+        GLint value = 0;
+        glGetIntegerv(parameter, &value);
+        check(value == 83, "pixel store state");
+        glPixelStorei(parameter, 0);
+    }
+    glDisable(GL_RASTERIZER_DISCARD);
+    glDeleteBuffers(2, buffers);
+    glDeleteFramebuffers(1, &read_framebuffer);
+    check(glGetError() == GL_NO_ERROR, "restoring ES3 state");
+}
+
 void test_state(GlesUiRenderer& renderer, const UiDrawList& list) {
     GLuint texture = 0;
     glGenTextures(1, &texture);
@@ -145,8 +181,9 @@ void write_frame(GlesUiRenderer& renderer, const char* path) {
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool request_es2 = argc == 2 && std::string_view(argv[1]) == "--gles2";
     GlesContext context;
-    if (!context.Initialize(64, 64)) {
+    if (!context.Initialize(64, 64, request_es2 ? 2 : 3)) {
         std::cout << "gles_ui_renderer: no GLES context, skipped\n";
         return 77;
     }
@@ -155,7 +192,9 @@ int main(int argc, char** argv) {
         check(renderer.initialize(), "initialize UI renderer");
         const auto list = composition();
         compare(renderer, list);
-        if (argc == 2) write_frame(renderer, argv[1]);
+        if (argc == 2 && !request_es2) write_frame(renderer, argv[1]);
+        const std::string_view version(reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+        if (version.starts_with("OpenGL ES 3.")) test_es3_state(renderer, list);
         test_state(renderer, list);
         test_draw_counts(renderer);
         test_sampling(renderer);

@@ -16,7 +16,7 @@ GlesContext::~GlesContext() {
     Teardown();
 }
 
-bool GlesContext::Initialize(uint32_t width, uint32_t height) {
+bool GlesContext::Initialize(uint32_t width, uint32_t height, [[maybe_unused]] int client_version) {
     if (active_) return true;
     if (width == 0 || height == 0) return false;
     width_ = width;
@@ -24,7 +24,7 @@ bool GlesContext::Initialize(uint32_t width, uint32_t height) {
 #if defined(__SWITCH__)
     return InitSwitchEgl(width, height);
 #elif defined(AOE2_HAS_GLES)
-    return InitDesktopEgl(width, height);
+    return InitDesktopEgl(width, height, client_version);
 #endif
     return false;
 }
@@ -64,14 +64,14 @@ bool GlesContext::InitSwitchEgl(uint32_t, uint32_t) {
 #endif
 
 #if defined(AOE2_HAS_GLES)
-bool GlesContext::InitDesktopEgl(uint32_t width, uint32_t height) {
+bool GlesContext::InitDesktopEgl(uint32_t width, uint32_t height, int client_version) {
     EGLDisplay disp = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (disp == EGL_NO_DISPLAY || !eglInitialize(disp, nullptr, nullptr)) return false;
     display_ = disp;
     if (!eglBindAPI(EGL_OPENGL_ES_API)) { Teardown(); return false; }
-    static const EGLint cfgAttrs[] = {
+    const EGLint cfgAttrs[] = {
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_RENDERABLE_TYPE, client_version == 2 ? EGL_OPENGL_ES2_BIT : EGL_OPENGL_ES3_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
         EGL_NONE
     };
@@ -84,7 +84,7 @@ bool GlesContext::InitDesktopEgl(uint32_t width, uint32_t height) {
     };
     EGLSurface surf = eglCreatePbufferSurface(disp, cfg, pbAttrs);
     surface_ = surf;
-    static const EGLint ctxAttrs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+    const EGLint ctxAttrs[] = { EGL_CONTEXT_CLIENT_VERSION, client_version, EGL_NONE };
     EGLContext ctx = eglCreateContext(disp, cfg, EGL_NO_CONTEXT, ctxAttrs);
     context_ = ctx;
     if (surf == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT || !eglMakeCurrent(disp, surf, surf, ctx)) {
@@ -94,7 +94,7 @@ bool GlesContext::InitDesktopEgl(uint32_t width, uint32_t height) {
     return true;
 }
 #else
-bool GlesContext::InitDesktopEgl(uint32_t, uint32_t) {
+bool GlesContext::InitDesktopEgl(uint32_t, uint32_t, int) {
     return false;
 }
 #endif

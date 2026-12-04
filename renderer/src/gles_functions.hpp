@@ -43,6 +43,7 @@
     X(PFNGLGETERRORPROC, glGetError) \
     X(PFNGLGETFLOATVPROC, glGetFloatv) \
     X(PFNGLGETINTEGERVPROC, glGetIntegerv) \
+    X(PFNGLGETSTRINGPROC, glGetString) \
     X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) \
     X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
     X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) \
@@ -79,6 +80,7 @@ bool LoadFunctions();
 }  // namespace aoe2::renderer::gl
 
 #if !defined(AOE2_GL_NO_REMAP)
+#define glGetString ::aoe2::renderer::gl::Functions().glGetString
 #define glCopyTexSubImage2D ::aoe2::renderer::gl::Functions().glCopyTexSubImage2D
 #define glTexSubImage2D ::aoe2::renderer::gl::Functions().glTexSubImage2D
 #define glUniform4f ::aoe2::renderer::gl::Functions().glUniform4f
