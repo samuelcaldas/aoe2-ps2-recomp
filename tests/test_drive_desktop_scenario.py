@@ -1,6 +1,6 @@
 import unittest
 
-from tools.drive_desktop_scenario import GPU_MAP_MARKER, SCENARIO_NAMES, boot_steps, build_scenario
+from tools.drive_desktop_scenario import GPU_MAP_MARKER, SCENARIO_NAMES, boot_steps, build_scenario, menu_is_visible
 from tools.scenarios import DESKTOP_MENUS, MAP_MARKER, MenuLayout, Press, Tap, UnresolvedLayoutError
 
 MEASURED = MenuLayout(
@@ -32,8 +32,19 @@ class DesktopScenarioTableTests(unittest.TestCase):
         steps = build_scenario("random-map-start", MEASURED)
         boot_count = len(boot_steps())
         self.assertEqual(steps[boot_count - 1].name, "profile-settle")
-        self.assertEqual(steps[boot_count].name, "single-player")
+        self.assertEqual(steps[boot_count].name, "main-menu")
+        self.assertEqual(steps[boot_count + 1].name, "single-player")
+        self.assertEqual(steps[boot_count + 2].name, "single-player-menu")
         self.assertEqual(steps[-1].name, "map")
+
+    def test_menu_scenarios_require_the_visible_destination(self):
+        self.assertEqual(build_scenario("main-menu")[-1].state, "main_menu")
+        self.assertEqual(build_scenario("single-player")[-1].state, "single_player_menu")
+        self.assertTrue(menu_is_visible("main_menu", (" Multiplayer\n", "History")))
+        self.assertTrue(menu_is_visible("single_player_menu", ("Random  Map", "Death Match")))
+        self.assertFalse(menu_is_visible("single_player_menu", ("Multiplayer", "History")))
+        self.assertFalse(menu_is_visible("main_menu", ("New Player", "Name")))
+        self.assertFalse(menu_is_visible("main_menu", ("", "")))
 
     def test_strict_map_waits_for_the_gpu_frame_marker(self):
         normal = build_scenario("random-map-start", MEASURED)

@@ -25,6 +25,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools.scenarios import (  # noqa: E402
     AwaitMarker,
+    AwaitScreen,
     DESKTOP_MENUS,
     CheckpointRecorder,
     LogMarkerWatcher,
@@ -39,6 +40,7 @@ from tools.scenarios import (  # noqa: E402
     calibration_steps,
     random_map_steps,
 )
+from tools.presentation_geometry import frame_destination  # noqa: E402
 from tools.validate_desktop import (  # noqa: E402
     EVIDENCE_DIR,
     OWNED_DISC_IMAGE,
@@ -98,6 +100,38 @@ def boot_steps() -> tuple[Step, ...]:
     return tuple(steps)
 
 
+MENU_LABELS = {
+    "main_menu": ("multiplayer", "history"),
+    "single_player_menu": ("random map", "death match"),
+}
+
+
+def menu_is_visible(state: str, labels: tuple[str, ...]) -> bool:
+    return tuple(" ".join(label.casefold().split()) for label in labels) == MENU_LABELS[state]
+
+
+def read_menu_labels(window: str, window_size: tuple[int, int]) -> tuple[str, ...]:
+    left, top, width, height = map(round, frame_destination(window_size))
+    image = subprocess.run(
+        ["xwd", "-silent", "-id", window],
+        env={**os.environ, "DISPLAY": DISPLAY}, capture_output=True, check=True, timeout=5,
+    ).stdout
+    labels = []
+    for y in (114, 188):
+        row = subprocess.run(
+            ["convert", "xwd:-", "-crop", f"{width}x{height}+{left}+{top}", "+repage",
+             "-resize", "560x448!", "-crop", f"150x23+342+{y}", "+repage",
+             "-resize", "400%", "png:-"],
+            input=image, capture_output=True, check=True, timeout=5,
+        ).stdout
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "7"],
+            input=row, capture_output=True, check=True, timeout=5,
+        )
+        labels.append(result.stdout.decode("utf-8"))
+    return tuple(labels)
+
+
 GPU_MAP_MARKER = b"[map-gpu] composed first strict GPU map frame"
 GPU_STRICT_FAILURE = "[gpu-strict] FAIL"
 
@@ -109,10 +143,14 @@ def build_scenario(
     UnresolvedLayoutError while a required point has not been measured."""
     if name in REMOVED_SCENARIOS:
         raise ValueError(f"scenario {name!r} was removed; {REMOVED_SCENARIOS[name]}")
+    main_menu = AwaitScreen(name="main-menu", state="main_menu", timeout_seconds=15, checkpoint=True)
+    single_menu = AwaitScreen(name="single-player-menu", state="single_player_menu",
+                              timeout_seconds=15, checkpoint=True)
+    boot = boot_steps() + (main_menu,)
     if name == "main-menu":
-        return boot_steps()
+        return boot
     if name == "single-player":
-        return boot_steps() + (Tap(name="single-player", point=menus.single_player, settle_seconds=10),)
+        return boot + (Tap(name="single-player", point=menus.single_player), single_menu)
     if name in MAP_VIEW_SCENARIOS:
         steps = random_map_steps(menus)
         if strict_gpu:
@@ -120,7 +158,7 @@ def build_scenario(
                 replace(step, marker=GPU_MAP_MARKER) if isinstance(step, AwaitMarker) else step
                 for step in steps
             )
-        return boot_steps() + steps + (calibration_steps() if name == "calibration" else ())
+        return boot + steps[:1] + (single_menu,) + steps[1:] + (calibration_steps() if name == "calibration" else ())
     raise ValueError(f"unknown scenario {name!r}")
 
 
@@ -244,9 +282,23 @@ def drive(
     """Run the steps against the live game window and return the RunResult."""
     backend = XdotoolMouseBackend(run, window, window_size)
     watcher = LogMarkerWatcher(log_path, lambda: game.poll() is None)
+    def await_screen(state: str, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and game.poll() is None:
+            try:
+                if menu_is_visible(state, read_menu_labels(window, window_size)):
+                    return True
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if game.poll() is None:
+                    raise
+                return False
+            time.sleep(1)
+        return False
+
     runner = ScenarioRunner(
         backend=backend,
         await_marker=watcher.await_marker,
+        await_screen=await_screen,
         is_alive=lambda: game.poll() is None,
         observer=recorder,
         settle_scale=factor,
@@ -327,7 +379,7 @@ def main(argv: list | None = None) -> int:
         parser.error(str(error))
 
     evidence_name = f"{args.scenario}-{args.label}" if args.label else args.scenario
-    for tool in ("Xvfb", "xdotool", "xwd", "convert"):
+    for tool in ("Xvfb", "xdotool", "xwd", "convert", "tesseract"):
         if shutil.which(tool) is None:
             sys.stderr.write(f"PREFLIGHT FAILED: {tool} missing\n")
             return 2

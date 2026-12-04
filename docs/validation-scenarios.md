@@ -111,6 +111,10 @@ the Start Game stall is fixed.
 AOE2_MAP_VIEW=native python3 tools/drive_desktop_scenario.py random-map-start --label <name> --stacks
 ```
 
+The PC driver uses Tesseract to read two English menu labels before accepting the
+Main Menu and Single Player checkpoints. A timeout records the current screen
+and exits with a failed scenario.
+
 By default, `random-map-start` and `calibration` require `AOE2_MAP_VIEW=native`
 or `AOE2_MAP_VIEW=relocation` for the map submission marker. `--stacks` saves host thread backtraces when the run
 fails. Evidence goes to `build/desktop-validation/` and screenshots to `.playwright-mcp/pc/`.
@@ -119,7 +123,7 @@ fails. Evidence goes to `build/desktop-validation/` and screenshots to `.playwri
 
 - `tests/test_scenarios_core.py`: steps, runner order and stopping, marker watcher, recorder, xdotool backend.
 - `tests/test_random_map_scenario.py`: one flow for every platform, coordinates taken only from the layout, the unmeasured-point guard, calibration points.
-- `tests/test_drive_desktop_scenario.py`: the scenario table, removed names, boot conversion.
+- `tests/test_drive_desktop_scenario.py` covers the scenario table, boot conversion, and visible menu checks.
 
 ### PC strict GPU map
 
