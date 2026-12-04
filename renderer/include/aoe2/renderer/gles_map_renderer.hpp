@@ -52,6 +52,8 @@ public:
     bool Render(const MapDrawList& list, bool strict = false);
     /// Copies the target's indices (row-major, row 0 = list row 0) into out.
     bool ReadIndices(std::span<uint8_t> out) const;
+    /// Compares visible pixels, ignoring padding at the end of each reference row.
+    bool MatchesIndices(std::span<const uint8_t> reference, uint32_t visible_width, uint32_t pitch) const;
     uint32_t TargetTexture() const noexcept { return target_texture_; }
     uint32_t TargetWidth() const noexcept { return width_; }
     uint32_t TargetHeight() const noexcept { return height_; }

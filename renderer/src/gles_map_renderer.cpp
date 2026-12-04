@@ -377,7 +377,7 @@ void GlesMapRenderer::Teardown() {
 #else
 bool GlesMapRenderer::Initialize() { return false; }
 bool GlesMapRenderer::EnsureTarget(uint32_t, uint32_t) { return false; }
-void GlesMapRenderer::DrawShape(const MapDrawCommand&, const MapDrawList&) {}
+bool GlesMapRenderer::DrawShape(const MapDrawCommand&, const MapDrawList&, bool) { return false; }
 void GlesMapRenderer::DrawFill(const MapDrawCommand&) {}
 void GlesMapRenderer::DrawQuad(float, float, float, float, bool) {}
 void GlesMapRenderer::ClearTarget() {}
@@ -391,5 +391,21 @@ bool GlesMapRenderer::Render(const MapDrawList&, bool) { return false; }
 bool GlesMapRenderer::ReadIndices(std::span<uint8_t>) const { return false; }
 void GlesMapRenderer::Teardown() {}
 #endif
+
+bool GlesMapRenderer::MatchesIndices(std::span<const uint8_t> reference, uint32_t visible_width,
+                                     uint32_t pitch) const {
+    if (!visible_width || !height_ || visible_width > width_ || visible_width > pitch ||
+        reference.size() / pitch < height_)
+        return false;
+
+    std::vector<uint8_t> actual(size_t(width_) * height_);
+    if (!ReadIndices(actual)) return false;
+    for (uint32_t row = 0; row < height_; ++row) {
+        const auto expected = reference.subspan(size_t(row) * pitch, visible_width);
+        if (!std::equal(expected.begin(), expected.end(), actual.data() + size_t(row) * width_))
+            return false;
+    }
+    return true;
+}
 
 }  // namespace aoe2::renderer

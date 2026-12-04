@@ -4,11 +4,14 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <vector>
 
 class PS2Runtime;
+
+namespace aoe2::renderer { class MapDrawList; }
 
 namespace aoe2::game_hooks::map_view {
 
@@ -69,6 +72,8 @@ struct Snapshot {
     // True when AOE2_MAP_GPU published a palette-only snapshot (indices empty on purpose).
     bool indices_skipped = false;
     std::vector<uint8_t> indices; // Immutable owned bytes, including rounded upload rows.
+    std::shared_ptr<const renderer::MapDrawList> strict_draws;
+    std::shared_ptr<const std::vector<uint8_t>> strict_reference;
     std::array<uint8_t, 1024> palette{};
     renderer::MapViewLayout layout{};
 };
@@ -85,6 +90,7 @@ struct UiSnapshot {
 // arena addresses retained in guest objects must never be used after teardown/reset.
 void Install(PS2Runtime&);
 void Teardown(PS2Runtime&);
+uint32_t StrictCaptureHeight(uint8_t* ram, PS2Runtime& runtime);
 std::optional<Snapshot> Capture(PS2Runtime&);
 std::optional<Snapshot> CaptureNative(PS2Runtime&);
 std::optional<UiSnapshot> CaptureUi(PS2Runtime&);

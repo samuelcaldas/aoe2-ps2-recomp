@@ -131,6 +131,24 @@ void TestRejectsUnsealed(GlesMapRenderer& renderer) {
     CHECK(!renderer.Render(list));
 }
 
+void TestStrictValidatesVisiblePixels(GlesMapRenderer& renderer) {
+    MapDrawList list(1, 4, 2);
+    MapDrawCommand fill;
+    fill.kind = DrawKind::Fill;
+    fill.clip = {0, 0, 4, 2};
+    fill.fill_index = 7;
+    list.Append(fill);
+    list.Seal();
+    CHECK(renderer.Render(list, true));
+    std::array<uint8_t, 12> reference{7, 7, 7, 99, 98, 97, 7, 7, 7, 99, 98, 97};
+    CHECK(renderer.MatchesIndices(reference, 3, 6));
+    reference[8] = 8;
+    CHECK(!renderer.MatchesIndices(reference, 3, 6));
+    CHECK(!renderer.MatchesIndices(std::span{reference}.first(11), 3, 6));
+    CHECK(!renderer.MatchesIndices(reference, 5, 6));
+    CHECK(!renderer.MatchesIndices(reference, 3, 0));
+}
+
 void TestStrictRejectsMissingImage(GlesMapRenderer& renderer) {
     MapDrawList list(1, 8, 8);
     MapDrawCommand command;
@@ -157,6 +175,7 @@ int main() {
     TestRestoresCallerState(renderer);
     TestRejectsUnsealed(renderer);
     TestStrictRejectsMissingImage(renderer);
+    TestStrictValidatesVisiblePixels(renderer);
     renderer.Teardown();
     if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }
     std::cout << "gles_map_renderer: GPU matches reference\n";

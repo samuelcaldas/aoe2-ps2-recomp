@@ -5,9 +5,17 @@
 #include <atomic>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <syncstream>
 
+namespace aoe2::renderer { class MapDrawList; }
+
 namespace aoe2::game_hooks::map_gpu {
+
+// Called on the guest thread during map submission.
+bool StrictCaptureInProgress() noexcept;
+std::shared_ptr<const renderer::MapDrawList> StrictDrawList(uint32_t source, uint32_t pitch,
+                                                           uint32_t height);
 
 inline bool strict_enabled() {
 #if defined(__linux__) && !defined(__ANDROID__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)

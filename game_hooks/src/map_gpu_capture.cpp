@@ -122,6 +122,8 @@ std::unordered_map<uint32_t, RegionCache> g_region_masks;   // heads pointer -> 
 std::vector<uint8_t> g_last_lut;
 uint16_t g_pass_lut = 0;
 std::shared_ptr<const MapDrawList> g_mailbox;
+std::shared_ptr<const MapDrawList> g_strict_list;
+uint32_t g_strict_source = 0;
 
 uint32_t Word(const uint8_t* ram, uint32_t address) {
     if (address > kGuestRam - 4) throw std::out_of_range("map gpu: word outside guest RAM");
@@ -157,7 +159,7 @@ uint64_t HashWords(const uint8_t* data, size_t size) {
 }
 
 // Surface of D_004E3074: evenly spaced 8 bpp rows. Height counts the rows that keep the pitch.
-std::optional<Surface> ReadSurface(const uint8_t* ram) {
+std::optional<Surface> ReadSurface(uint8_t* ram, PS2Runtime& runtime) {
     const uint64_t first = Word(ram, kRowPointers), second = Word(ram, kRowPointers + 4);
     if (!first || second <= first || second - first > 4096) return std::nullopt;
     Surface surface{uint32_t(first), uint32_t(second - first), 1};
@@ -165,9 +167,14 @@ std::optional<Surface> ReadSurface(const uint8_t* ram) {
            Word(ram, kRowPointers + surface.height * 4) == first + uint64_t(surface.pitch) * surface.height)
         ++surface.height;
     // The row table runs on into guard rows; the map's visible height bounds the surface.
-    const auto layout = map_view::ActiveLayout();
-    if (!layout) return std::nullopt;
-    surface.height = std::min(surface.height, uint32_t(layout->map.height));
+    uint32_t visible_height = 0;
+    if (strict_enabled()) {
+        visible_height = map_view::StrictCaptureHeight(ram, runtime);
+    } else if (const auto layout = map_view::ActiveLayout()) {
+        visible_height = uint32_t(layout->map.height);
+    }
+    if (!visible_height) return std::nullopt;
+    surface.height = std::min(surface.height, visible_height);
     if (first + uint64_t(surface.pitch) * surface.height > kGuestRam) return std::nullopt;
     return surface;
 }
@@ -253,8 +260,8 @@ CachedImage* DecodeCached(const uint8_t* ram, const R5900Context* ctx) {
 }
 
 // True when the draw was decoded and appended to the pass's list.
-bool Record(const uint8_t* ram, const R5900Context* ctx) {
-    const auto surface = ReadSurface(ram);
+bool Record(uint8_t* ram, const R5900Context* ctx, PS2Runtime& runtime) {
+    const auto surface = ReadSurface(ram, runtime);
     if (!surface) { ++g_counters.foreign_surface; return false; }  // draw omitted: pass is incomplete
     if (!g_list) {
         g_surface = *surface;
@@ -306,7 +313,7 @@ void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     const bool fresh_call = ctx->pc == kSpanLoop;
     if (g_recording && fresh_call) {
         try {
-            captured = Record(ram, ctx);
+            captured = Record(ram, ctx, *runtime);
         } catch (const std::exception& error) {
             ++g_counters.decode_failures;
             if (g_counters.decode_failures <= 5) std::clog << "[map-gpu] capture failed: " << error.what() << '\n';
@@ -349,6 +356,12 @@ void Seal(PS2Runtime&) {
     g_list->Seal();
     RecordCoverage(*g_list);
     std::shared_ptr<const MapDrawList> sealed(std::move(g_list));
+    if (strict_enabled()) {
+        ++g_counters.sealed;
+        g_strict_source = g_surface.base;
+        g_strict_list = std::move(sealed);
+        return;
+    }
     std::lock_guard lock(g_mutex);
     ++g_counters.sealed;
     if (g_mailbox) ++g_counters.dropped;
@@ -433,12 +446,23 @@ void Install(PS2Runtime& runtime) {
         throw std::runtime_error("map gpu: cannot wrap 0x31B6C0/0x17E350");
     g_enabled = true;
     const auto skip = RuntimeSettings::Get("AOE2_MAP_GPU_SKIP_CPU");
-    g_skip_cpu = skip && *skip == "1";
+    g_skip_cpu = !strict_enabled() && skip && *skip == "1";
     if (g_skip_cpu) std::clog << "[map-gpu] CPU span-loop skip enabled\n";
     std::clog << "[map-gpu] capture installed on 0x31B6C0 and 0x17E350\n";
 }
 
 }  // namespace
+
+bool StrictCaptureInProgress() noexcept { return g_recording; }
+
+std::shared_ptr<const MapDrawList> StrictDrawList(uint32_t source, uint32_t pitch, uint32_t height) {
+    if (g_recording || !g_strict_list || source != g_strict_source ||
+        g_strict_list->Generation() != uint64_t(g_counters.passes) ||
+        pitch != g_strict_list->Width() || height != g_strict_list->Height() ||
+        g_strict_list->Generation() <= rejected_pass.load(std::memory_order_acquire))
+        return {};
+    return g_strict_list;
+}
 
 bool Enabled() noexcept { return g_enabled; }
 

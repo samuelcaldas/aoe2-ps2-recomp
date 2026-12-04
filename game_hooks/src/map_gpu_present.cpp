@@ -32,6 +32,8 @@ struct GpuState {
     uint32_t hud_width = 0, hud_height = 0;
     GenerationFreshness freshness{kStalePasses, kStaleAgeNs};
     uint64_t generation = 0;
+    uint64_t lifecycle = 0, layout_generation = 0, validated_submission = 0;
+    uint32_t source = 0;
     bool initialized = false, usable = false, has_target = false;
 };
 
@@ -66,6 +68,7 @@ renderer::MapPalette ToPalette(const map_view::Snapshot& map) {
 
 void DiscardTarget(GpuState& state) {
     state.has_target = false;
+    state.validated_submission = 0;
     if (state.usable) state.renderer.Teardown();
     state.initialized = false;
 }
@@ -76,20 +79,22 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
     if (!Enabled()) return std::nullopt;
     const bool strict = strict_enabled();
     const auto rejected = rejected_pass.load(std::memory_order_acquire);
-    if (strict && state.has_target && state.generation <= rejected) {
-        strict_failure("previous GPU target invalidated by rejected map pass");
+    if (strict && state.has_target &&
+        (state.generation <= rejected || state.lifecycle != map.lifecycle ||
+         state.layout_generation != map.generation || state.source != map.source)) {
         DiscardTarget(state);
     }
-    if (!EnsureInitialized(state)) return std::nullopt;
-    const auto generation = TakeLatestGeneration();
-    if (strict && generation &&
-        (generation->Generation() <= state.generation ||
-         generation->Generation() <= rejected_pass.load(std::memory_order_acquire))) {
-        strict_failure("stale map generation");
+    if (strict && (!map.strict_draws || !map.strict_reference ||
+                   map.strict_draws->Generation() <= rejected ||
+                   map.strict_draws->Generation() < state.generation ||
+                   (!state.has_target && map.strict_draws->Generation() == state.generation))) {
+        strict_failure("missing, stale or unpaired map generation");
         DiscardTarget(state);
         return std::nullopt;
     }
-    if (generation) {
+    if (!EnsureInitialized(state)) return std::nullopt;
+    const auto generation = strict ? map.strict_draws : TakeLatestGeneration();
+    if (generation && (!strict || generation->Generation() != state.generation)) {
         if (!state.renderer.Render(*generation, strict)) {
             if (strict) {
                 strict_failure("GPU map draw failed");
@@ -100,7 +105,18 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
         }
         state.has_target = true;
         state.generation = generation->Generation();
+        state.lifecycle = map.lifecycle;
+        state.layout_generation = map.generation;
+        state.source = map.source;
         state.freshness.NoteRendered(strict ? state.generation : GuestPassCount(), NowNs());
+    }
+    if (strict && state.validated_submission != map.submission) {
+        if (!state.renderer.MatchesIndices(*map.strict_reference, map.width, map.pitch)) {
+            strict_failure("GPU map indices differ from the submitted guest surface");
+            DiscardTarget(state);
+            return std::nullopt;
+        }
+        state.validated_submission = map.submission;
     }
     if (state.has_target &&
         (state.freshness.Stale(GuestPassCount(), NowNs()) ||

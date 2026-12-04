@@ -269,7 +269,8 @@ void Wrapper(uint8_t *ram, R5900Context *ctx, PS2Runtime *runtime) {
     const uint32_t panel = getRegU32(ctx, 4);
     const uint32_t ra = getRegU32(ctx, 31);
     state->originals[Slot](ram, ctx, runtime);
-    if (state->lease && panel && panel == state->relocation.panel && ctx->pc == ra) {
+    if ((state->lease || map_gpu::strict_enabled()) && panel &&
+        panel == state->relocation.panel && ctx->pc == ra) {
       RecordMapPanelSubmission(ram, *state);
     }
     return;
@@ -356,6 +357,17 @@ void Install(PS2Runtime &runtime) {
       runtime.releaseMapArena(state.get(), state->lease.generation);
     throw;
   }
+}
+uint32_t StrictCaptureHeight(uint8_t *ram, PS2Runtime &runtime) {
+  const auto state = Find(&runtime);
+  const auto &r = state->relocation;
+  if (!r.panel)
+    return 0;
+  if (state->lease)
+    return r.target_h;
+  const uint32_t area = Word(ram, r.panel + 0x1c5c);
+  const uint32_t viewport = area ? Word(ram, area + 0x40) : 0;
+  return viewport ? Word(ram, viewport + 0x38) : 0;
 }
 std::optional<Snapshot> Capture(PS2Runtime &runtime) {
   std::lock_guard lock(mutex);
