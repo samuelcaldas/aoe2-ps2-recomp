@@ -1,3 +1,6 @@
+#include <iostream>
+
+#if defined(AOE2_HAS_GLES)
 #include <aoe2/renderer/gles_context.hpp>
 #include <aoe2/renderer/gles_ui_renderer.hpp>
 
@@ -6,7 +9,6 @@
 #include <GLES2/gl2.h>
 
 #include <fstream>
-#include <iostream>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -69,6 +71,18 @@ void compare(GlesUiRenderer& renderer, const UiDrawList& list) {
             throw std::runtime_error("GPU output differs from reference");
         }
     }
+}
+
+void test_draw_counts(GlesUiRenderer& renderer) {
+    UiDrawList list;
+    compare(renderer, list);
+    check(!renderer.target_texture(1), "empty list retained a previous target");
+
+    check(list.RegisterSurface(1, {5, 3, UiFormat::RenderTarget, {}}), "draw-count target");
+    compare(renderer, list);
+    const ClipRect bounds{0, 0, 5, 3};
+    check(list.Add({1, bounds, {1, 1, 4, 3}, UiFill{{21, 57, 203, 187}}}), "single clipped fill");
+    compare(renderer, list);
 }
 
 void test_sampling(GlesUiRenderer& renderer) {
@@ -143,6 +157,7 @@ int main(int argc, char** argv) {
         compare(renderer, list);
         if (argc == 2) write_frame(renderer, argv[1]);
         test_state(renderer, list);
+        test_draw_counts(renderer);
         test_sampling(renderer);
         auto unsupported = list;
         unsupported.Add(UiUnsupported{UiIssue::MissingHook, 0});
@@ -155,3 +170,9 @@ int main(int argc, char** argv) {
     std::cout << "gles_ui_renderer: GPU matches reference\n";
     return 0;
 }
+#else
+int main() {
+    std::cout << "gles_ui_renderer: built without EGL/GLES support, skipped\n";
+    return 77;
+}
+#endif
