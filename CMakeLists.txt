@@ -213,6 +213,24 @@ add_executable(aoe2_shape_trace_model_tests tests/cpp/shape_trace_model_tests.cp
 target_include_directories(aoe2_shape_trace_model_tests PRIVATE game_hooks/src)
 add_test(NAME shape_trace_model COMMAND aoe2_shape_trace_model_tests)
 
+# The guest ABI fixture uses the same PS2Recomp x86 register definitions as the PC game.
+set(AOE2_TRACE_RUNTIME_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/include")
+if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"
+   AND EXISTS "${AOE2_TRACE_RUNTIME_INCLUDE}/ps2_runtime.h")
+    add_executable(aoe2_ui_coverage_trace_tests tests/cpp/ui_coverage_trace_tests.cpp)
+    target_include_directories(aoe2_ui_coverage_trace_tests PRIVATE game_hooks/src "${AOE2_TRACE_RUNTIME_INCLUDE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xIOP/include")
+    if(NOT MSVC)
+        target_compile_options(aoe2_ui_coverage_trace_tests PRIVATE -msse4.1)
+    endif()
+    add_test(NAME ui_coverage_trace COMMAND ${CMAKE_COMMAND} -E env AOE2_UI_COVERAGE_TRACE=1
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> on)
+    add_test(NAME ui_coverage_trace_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_UI_COVERAGE_TRACE
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> off)
+    add_test(NAME ui_coverage_trace_explicit_off COMMAND ${CMAKE_COMMAND} -E env AOE2_UI_COVERAGE_TRACE=0
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> off)
+endif()
+
 # PS2 "4.2k" shape container: frame table reader
 add_executable(aoe2_slp4k_reader_tests tests/cpp/slp4k_reader_tests.cpp)
 target_link_libraries(aoe2_slp4k_reader_tests PRIVATE aoe2_interfaces)

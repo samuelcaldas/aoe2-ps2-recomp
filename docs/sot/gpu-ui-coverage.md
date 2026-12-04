@@ -1,13 +1,13 @@
 # PC GPU UI coverage trace
 
-Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is available in PC Release builds as well as diagnostic builds. Each `[ui-coverage]` event has a shared sequence number, a guest submission interval, and the caller's return address. Interval zero is the period before the first observed submission. A `submit` event marks entry to the guest submission routine. Its sequence establishes ordering across hooks, including draws that occur after entry. Presentation and display completion have separate boundaries.
+Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is available in PC Release builds as well as diagnostic builds. Each `[ui-coverage]` event has a shared sequence number, a guest submission interval, and the caller's return address. Interval zero is the period before the first observed submission. A `submit` event marks entry to the guest submission routine. Its sequence establishes ordering across hooks, including draws that occur after entry. On PC, a `present` event records the host frame number and extent after the frame draw is queued and immediately before the window completes its draw and swap. Its `submit` value identifies the most recent observed guest submission at that boundary. Host frames can repeat an interval or skip intervening intervals, and the value does not identify which guest submission produced the pixels. A `?` marks unavailable metadata or a host event with no guest return address.
 
 | Events | Observed producer and fields |
 | --- | --- |
-| `viewport`, `memory-blit` | KCET viewport and guest memory blit. Source and target view IDs and backing bases, source format, pitch and palette object, flags and rectangle pointers. |
-| `upload`, `palette-pack` | KCET pixel transfer with source, GS base pointer, format, extent and offset. Palette packing records the input pointer and slot argument before swizzle. |
-| `indexed-quad`, `quad`, `fill`, `target-state` | Packet builders. The indexed-quad record decodes texture and CLUT base pointers and the texture format. Other builders record the raw arguments for correlation. The indexed-quad builder also accepts direct-color textures. |
-| `font-transfer` | Candidate guest font-transfer entry. The caller and subsequent upload can be correlated by sequence. |
+| `viewport`, `memory-blit` | KCET viewport (`0x21A960`) and guest memory blit (`0x21B130`). Source and target view IDs and backing bases, source format, pitch and palette object, flags and rectangle pointers. |
+| `upload`, `palette-pack` | KCET pixel transfer (`0x21DF50`) records source, GS base pointer, format, extent and offset. Palette packing (`0x21B560`) records the input pointer and slot argument before swizzle. |
+| `indexed-quad`, `quad`, `fill`, `target-state` | Packet builders at `0x21C990`, `0x21CFB0`, `0x21D2C0` and `0x21E370`, respectively. The indexed-quad record decodes texture and CLUT base pointers and the texture format. Other builders record the raw arguments for correlation. The indexed-quad builder also accepts direct-color textures. |
+| `font-transfer` | Candidate guest font-transfer entry at `0x224B90`. The caller and subsequent upload can be correlated by sequence. |
 | `shape-load`, `shape-draw` | Shape loader and both known guest shape draw entry points. Draw records identify the source object and its data pointer, destination area and observed backing-buffer field, coordinates, SLP frame and flags. The loader correlates object identity with asset name and resource ID. |
 
 The wrappers forward execution to the existing producers. They log metadata only, with no GL calls or pixel dumps. Hook installation records identify unavailable entry points. The trace counts calls at the selected seams. Multiple records can belong to a single visible draw, and producers that submit DMA directly or enter through other paths can bypass these hooks. No shape-specific palette or cursor attribution should be inferred from nearby events alone.
@@ -40,6 +40,18 @@ In each run, all 21 shape calls came from `0x25E640`. The shape loader identifie
 
 In the Random Map attempt, 3,532 draws through `0x21C990` used format `0x13`, texture base `0x1E00` and CLUT base `0x1F40`. Another 57 used texture base `0x28C0` and CLUT base `0x1F08`. The remaining 3,621 calls through that builder used direct-color format `0x02`. The dominant viewport path (3,524 calls) recorded a target backing field of zero, source backing field `0x80000` and one recurring source palette object. These are guest observations. The viewport field and the GS texture base use different representations.
 
+## Additional PC checkpoints
+
+The earlier standard Release run in `build/task-3-gameplay-run/` reached the main menu, the Single Player submenu and Random Map setup. The screenshot montage is `.playwright-mcp/pc/task-3-round1-prior.png`. The matching `driver.log` gives byte offsets into `run.log`. Each interval ends at a visually confirmed checkpoint and can include the transition from its previous screen.
+
+| Checkpoint | Previous checkpoint | Submits | Viewport | Indexed quad | Upload | Shape draw |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Main menu | On-screen keyboard | 763 | 802 | 2,273 | 209 | 82 |
+| Single Player | Main menu | 364 | 364 | 795 | 67 | 39 |
+| Random Map setup | Single Player | 405 | 442 | 1,337 | 501 | 292 |
+
+The later checkpoints labeled settings, map, pause and resume in that run still showed Random Map setup. No gameplay, minimap, HUD or pause coverage is attributed to those intervals.
+
 ## Remaining coverage
 
-The guest submission intervals help correlate producers and state changes. Direct DMA, hardware or virtual cursor composition, and the FMV display route still need independent observation. See the [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md).
+GPU-only acceptance is open until inspected PC frames show GPU-rasterized menus, map and HUD without CPU or GS visual fallback. The guest submission intervals help correlate producers and state changes. Direct DMA, hardware or virtual cursor composition, and the FMV display route still need independent observation. See the [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md).

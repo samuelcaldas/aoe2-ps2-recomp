@@ -51,25 +51,36 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     if (ctx->pc == uiHooks[slot].address) {
         const auto reg = [&](int index) { return getRegU32(ctx, index); };
         if constexpr (Entry == UiEntry::Upload) {
-            coverage::Record(event, ctx, "target_bp=%04x source=%08x format=%x xy=%u,%u size=%ux%u",
+            const auto extent = coverage::ReadUploadExtent(ram, ctx);
+            coverage::Record(event, ctx, "target_bp=%04x source=%08x format=%x xy=%u,%u size=%ux%s",
                              reg(5), reg(8), reg(6) & 0xffff, reg(9) & 0xffff, reg(10) & 0xffff,
-                             reg(11) & 0xffff, unsigned(coverage::Read<uint16_t>(ram, reg(29))));
+                             extent.width, coverage::Field(extent.height, "%u").c_str());
         } else if constexpr (Entry == UiEntry::Palette) {
             coverage::Record(event, ctx, "slot_arg=%08x logical_rgba=%08x", reg(4), reg(5));
         } else if constexpr (Entry == UiEntry::Viewport || Entry == UiEntry::MemoryBlit) {
             const auto target = reg(4);
             const auto source = reg(6);
+            const auto field = [&](uint32_t base, uint32_t offset, const char* format = "%08x") {
+                return coverage::Field(coverage::Read(ram, base, offset), format);
+            };
+            unsigned descriptor = 0;
+            std::string descriptorValue = "?";
+            if constexpr (Entry == UiEntry::MemoryBlit) {
+                descriptor = reg(9);
+                descriptorValue = descriptor ? field(descriptor, 0x5c) : field(target, 0x70);
+            }
             coverage::Record(event, ctx,
-                             "target_view=%08x target_base=%08x source_view=%08x source_base=%08x "
-                             "palette_object=%08x format=%x pitch=%u flags=%x target_rect=%08x source_rect=%08x",
-                             target, coverage::Read(ram, target, 0x54), source, coverage::Read(ram, source, 0x54),
-                             coverage::Read(ram, source, 0x14), coverage::Read(ram, source, 0x1c),
-                             coverage::Read(ram, source, 0x40), reg(8), reg(5), reg(7));
+                             "target_view=%08x target_base=%s source_view=%08x source_base=%s "
+                             "palette_object=%s format=%s pitch=%s flags=%x target_rect=%08x source_rect=%08x "
+                             "key_descriptor=%08x key_or_fill=%s",
+                             target, field(target, 0x54).c_str(), source, field(source, 0x54).c_str(),
+                             field(source, 0x14).c_str(), field(source, 0x1c, "%x").c_str(),
+                             field(source, 0x40, "%u").c_str(), reg(8), reg(5), reg(7),
+                             descriptor, descriptorValue.c_str());
         } else if constexpr (Entry == UiEntry::IndexedQuad) {
-            const auto tex = GPR_U64(ctx, 5);
+            const auto tex = coverage::ReadIndexedTexture(ctx);
             coverage::Record(event, ctx, "texture_bp=%04x clut_bp=%04x format=%x packet=%08x uv=%08x xy=%08x",
-                             unsigned(tex & 0x3fff), unsigned((tex >> 37) & 0x3fff),
-                             unsigned((tex >> 20) & 0x3f), reg(4), reg(8), reg(9));
+                             tex.textureBase, tex.paletteBase, tex.format, reg(4), reg(8), reg(9));
         } else {
             coverage::Record(event, ctx, "a0=%08x a1=%08x a2=%08x a3=%08x t0=%08x t1=%08x t2=%08x t3=%08x",
                              reg(4), reg(5), reg(6), reg(7), reg(8), reg(9), reg(10), reg(11));
@@ -81,10 +92,17 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
 template<size_t... Slots>
 void InstallUiCoverage(PS2Runtime& runtime, std::index_sequence<Slots...>) {
     if (!coverage::Enabled()) return;
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+    runtime.setPresentationCallback([](PS2Runtime& presenter, void*) {
+        uint32_t width, height;
+        presenter.presentedFrameExtent(width, height);
+        coverage::Record("present", nullptr, "size=%ux%u", width, height);
+    }, nullptr);
+#endif
     constexpr std::array wrappers{ObserveUi<static_cast<UiEntry>(Slots)>...};
     for (size_t slot = 0; slot < uiHooks.size(); ++slot) {
         const auto& hook = uiHooks[slot];
-        uiOriginals[slot] = runtime.lookupFunction(hook.address);
+        uiOriginals[slot] = runtime.hasFunction(hook.address) ? runtime.lookupFunction(hook.address) : nullptr;
         const bool installed = uiOriginals[slot] && runtime.replaceFunction(hook.address, wrappers[slot]);
         std::fprintf(stderr, "[ui-coverage] hook=%s installed=%d\n", hook.event, installed);
     }

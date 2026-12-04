@@ -60,6 +60,7 @@ Subsystem-specific behavioral specifications:
 - **[`docs/sot/caminho-real-de-desenho-pipeline.md`](sot/caminho-real-de-desenho-pipeline.md)**: Detailed rendering pipeline and interception strategy, complementary to the seam analysis above.
 - **Subsystem Semantics**:
     - [`sot/gpu-semantics.md`](sot/gpu-semantics.md): GS drawing and texture uploads.
+    - [`sot/gpu-ui-coverage.md`](sot/gpu-ui-coverage.md): PC UI trace and measured producer coverage.
     - [`sot/hud-artifacts-clut-swizzle.md`](sot/hud-artifacts-clut-swizzle.md): HUD rendering artifacts, CLUT swizzling, and GLES modernization roadmap.
     - `file-cdvd-semantics.md`: CDVD streaming, sector reads, and file tables.
     - `pad-libpad-semantics.md` & `input-modules-semantics.md`: Controller polling and DualShock 2 registers.

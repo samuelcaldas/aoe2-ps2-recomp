@@ -52,6 +52,16 @@ std::array<PS2Runtime::RecompiledFunction, kMaxDrawEntries> g_original_draws{};
 std::array<uint32_t, kMaxDrawEntries> g_draw_entries{};
 
 std::string GuestString(uint8_t* rdram, uint32_t address) {
+    if (coverage::Enabled()) {
+        std::string name;
+        for (uint32_t offset = 0; offset < 63; ++offset) {
+            const auto byte = coverage::Read<char>(rdram, address, offset);
+            if (!byte) return "?";
+            if (!*byte) break;
+            name.push_back(*byte);
+        }
+        return name;
+    }
     uint32_t offset = 0;
     bool scratch = false;
     if (!ps2ResolveGuestPointer(address, offset, scratch)) return "?";
@@ -191,10 +201,11 @@ void ObservedDraw(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
         std::ostringstream identity;
         identity << std::quoted(g_model.NameOf(shape));
         coverage::Record("shape-draw", ctx,
-                         "producer=%08x target_area=%08x target_pixels=%08x source_shape=%08x source_data=%08x "
+                         "producer=%08x target_area=%08x target_pixels=%s source_shape=%08x source_data=%s "
                          "xy=%d,%d slp_frame=%d flags=%x identity=%s",
-                         g_draw_entries[Slot], area, coverage::Read(rdram, area, 0xcc), shape,
-                         coverage::Read(rdram, shape, 8), static_cast<int32_t>(getRegU32(ctx, kRegA2)),
+                         g_draw_entries[Slot], area, coverage::Field(coverage::Read(rdram, area, 0xcc)).c_str(), shape,
+                         coverage::Field(coverage::Read(rdram, shape, 8)).c_str(),
+                         static_cast<int32_t>(getRegU32(ctx, kRegA2)),
                          static_cast<int32_t>(getRegU32(ctx, kRegA3)),
                          static_cast<int32_t>(getRegU32(ctx, kRegT0)), getRegU32(ctx, kRegT0 + 1),
                          identity.str().c_str());
@@ -263,7 +274,8 @@ std::vector<uint32_t> DrawEntries() {
     for (char* cursor = const_cast<char*>(extra); cursor != nullptr && *cursor != '\0';) {
         char* end = nullptr;
         const auto address = static_cast<uint32_t>(std::strtoul(cursor, &end, 0));
-        if (std::find(entries.begin(), entries.end(), address) == entries.end()) entries.push_back(address);
+        if (!coverage::Enabled() || std::find(entries.begin(), entries.end(), address) == entries.end())
+            entries.push_back(address);
         cursor = (end != nullptr && *end == ',') ? end + 1 : nullptr;
     }
     if (entries.size() > kMaxDrawEntries) throw std::invalid_argument("AOE2_SHAPE_TRACE_EXTRA: too many entries");
@@ -286,13 +298,11 @@ void InstallShapeTrace(PS2Runtime& runtime) {
 
     const auto install = [&](const char* event, uint32_t address, PS2Runtime::RecompiledFunction observer,
                              PS2Runtime::RecompiledFunction& original) {
-        if (g_interval && (!coverage::Enabled() || address != kAlternateShapeDraw)) {
+        if (!coverage::Enabled()) {
             Wrap(runtime, address, observer, original);
-            if (coverage::Enabled())
-                std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=1\n", event, address);
             return;
         }
-        original = runtime.lookupFunction(address);
+        original = runtime.hasFunction(address) ? runtime.lookupFunction(address) : nullptr;
         const bool installed = original && runtime.replaceFunction(address, observer);
         std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=%d\n", event, address, installed);
     };

@@ -3,6 +3,7 @@
 Only the external runtime/graphics and native-module boundaries are doubled.
 The production installer is compiled byte-for-byte, not reimplemented here.
 """
+import os
 import shutil
 import struct
 import subprocess
@@ -19,16 +20,45 @@ SUPPORT = r'''
 #include <cstring>
 #include <stdexcept>
 #include <vector>
-struct R5900Context {};
-inline uint32_t getRegU32(R5900Context*, int) { return 0; }
+struct R5900Context {
+    uint32_t pc = 0;
+    std::array<std::array<uint32_t, 4>, 32> r{};
+};
+inline uint32_t getRegU32(const R5900Context* ctx, int index) { return ctx->r[index][0]; }
+inline uint64_t GPR_U64(const R5900Context* ctx, int index) {
+    return ctx->r[index][0] | (uint64_t{ctx->r[index][1]} << 32);
+}
+inline constexpr uint32_t PS2_RAM_SIZE = 0x4000000, PS2_RAM_MASK = PS2_RAM_SIZE - 1;
+inline constexpr uint32_t PS2_SCRATCHPAD_SIZE = 0x4000;
+inline bool ps2IsScratchpadAddress(uint32_t) { return false; }
+inline uint32_t ps2ScratchpadOffset(uint32_t address) { return address & 0x3fff; }
+inline const uint8_t* ps2GetScratchpadHostPtr() { return nullptr; }
+inline bool Ps2IsUncachedRamMirrorAddress(uint32_t address) { return address >= 0x20000000 && address < 0x40000000; }
+inline bool Ps2IsKseg01Address(uint32_t address) { return address >> 30 == 2; }
+inline uint32_t Ps2DirectMappedPhysicalAddress(uint32_t address) { return address & 0x1fffffff; }
 inline const uint8_t* getConstMemPtr(uint8_t* ram, uint32_t address) { return ram + address; }
 class PS2Runtime {
 public:
     using RecompiledFunction = void (*)(uint8_t*, R5900Context*, PS2Runtime*);
     using PresentationCallback = void (*)(PS2Runtime&, void*);
     PresentationCallback presentation_callback = nullptr;
-    RecompiledFunction lookupFunction(uint32_t) { return nullptr; }
-    bool replaceFunction(uint32_t, RecompiledFunction) { return true; }
+    unsigned lookups = 0;
+    bool hasFunction(uint32_t address) const { return address != 0x224b90; }
+    unsigned replacements = 0;
+    RecompiledFunction submit = nullptr;
+    RecompiledFunction lookupFunction(uint32_t) {
+        ++lookups;
+        return [](uint8_t*, R5900Context*, PS2Runtime*) {};
+    }
+    bool replaceFunction(uint32_t address, RecompiledFunction replacement) {
+        ++replacements;
+        if (address == 0x388010) submit = replacement;
+        return true;
+    }
+    void presentedFrameExtent(uint32_t& width, uint32_t& height) const {
+        width = 640;
+        height = 448;
+    }
     void setPresentationCallback(PresentationCallback callback, void*) { presentation_callback = callback; }
     struct Memory {
         std::vector<uint8_t> bytes = std::vector<uint8_t>(0x2000000);
@@ -103,6 +133,19 @@ int main(int, char** arguments) {
     InstallNativeGpu(runtime);
     std::cout.rdbuf(previous);
     const std::string check(arguments[1]);
+    if (check == "trace-off") return runtime.lookups || runtime.replacements || runtime.presentation_callback;
+    if (check == "trace-on") {
+        if (runtime.lookups != uiHooks.size() - 1 || runtime.replacements != uiHooks.size() - 1 ||
+            !runtime.submit || !runtime.presentation_callback) return 1;
+        R5900Context ctx;
+        ctx.pc = 0x388014;
+        runtime.submit(runtime.memory().getRDRAM(), &ctx, &runtime);
+        ctx.pc = 0x388010;
+        ctx.r[31][0] = 0x1853c4;
+        runtime.submit(runtime.memory().getRDRAM(), &ctx, &runtime);
+        runtime.presentation_callback(runtime, nullptr);
+        return 0;
+    }
     if (runtime.presentation_callback) runtime.presentation_callback(runtime, nullptr);
     if (check == "overlay" && presentation_draws != 0) {
         std::cerr << "unmapped HD assets must not draw over the functional guest HUD\n";
@@ -132,7 +175,8 @@ class TestGpuPresentationFallback(unittest.TestCase):
         cls.staging = Path(cls.directory.name)
         shutil.copyfile(ROOT / "game_hooks/src/kcet_gpu_module.cpp", cls.staging / "kcet_gpu_module.cpp")
         (cls.staging / "support.hpp").write_text(SUPPORT)
-        for name in ("gpu_runtime_adapter.hpp", "gpu_snapshot.hpp", "game_overrides.h",
+        (cls.staging / "ps2_runtime.h").write_text('#include "support.hpp"\n')
+        for name in ("ps2_runtime_macros.h", "gpu_runtime_adapter.hpp", "gpu_snapshot.hpp", "game_overrides.h",
                      "native_input_module_support.hpp"):
             (cls.staging / name).write_text('#include "support.hpp"\n')
         (cls.staging / "raylib.h").write_text(RAYLIB)
@@ -147,7 +191,7 @@ class TestGpuPresentationFallback(unittest.TestCase):
             "renderer/src/gles_batch.cpp", "renderer/src/gles_font.cpp",
             "renderer/src/hud_layout.cpp", "input/src/hud_inverse_mapper.cpp",
         ]
-        command = ["g++", "-std=c++20", f"-I{cls.staging}"]
+        command = ["g++", "-std=c++20", f"-I{cls.staging}", f"-I{ROOT / 'game_hooks/src'}"]
         command += [f"-I{ROOT / name / 'include'}" for name in ("assets", "core", "renderer", "input")]
         command += [str(cls.staging / "harness.cpp"), *[str(ROOT / path) for path in sources],
                     "-o", str(cls.executable)]
@@ -170,10 +214,28 @@ class TestGpuPresentationFallback(unittest.TestCase):
         offsets = struct.pack("<I", 8256) * 1024
         (interface / "50102.slp").write_bytes(header + frame + outlines + offsets + commands)
 
-    def check_fallback(self, check):
-        result = subprocess.run([str(self.executable), check], cwd=self.staging,
+    def check_fallback(self, check, trace=None):
+        env = dict(os.environ)
+        env.pop("AOE2_UI_COVERAGE_TRACE", None)
+        if trace is not None:
+            env["AOE2_UI_COVERAGE_TRACE"] = trace
+        result = subprocess.run([str(self.executable), check], cwd=self.staging, env=env,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stderr
+
+    def test_disabled_trace_installs_no_observers(self):
+        for setting in (None, "0"):
+            with self.subTest(setting=setting):
+                self.assertNotIn("[ui-coverage]", self.check_fallback("trace-off", setting))
+
+    def test_enabled_trace_correlates_present_with_guest_entry(self):
+        log = self.check_fallback("trace-on", "1")
+        self.assertIn("hook=font-transfer installed=0", log)
+        events = [line for line in log.splitlines() if " seq=" in line]
+        self.assertEqual(len(events), 2)
+        self.assertIn("seq=1 submit=1 event=submit ra=001853c4", events[0])
+        self.assertIn("seq=2 submit=1 event=present ra=? size=640x448 frame=1", events[1])
 
     def test_unmapped_assets_do_not_cover_functional_guest_hud(self):
         self.check_fallback("overlay")
