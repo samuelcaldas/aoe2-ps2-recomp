@@ -44,13 +44,16 @@ In the Random Map attempt, 3,532 draws through `0x21C990` used format `0x13`, te
 
 The standard Release run in `build/task-3-gameplay-run/` reached the main menu, the Single Player submenu and Random Map setup. The screenshot montage is `.playwright-mcp/pc/task-3-round1-prior.png`. The matching `driver.log` gives byte offsets into `run.log`. Counts are for complete trace records in each half-open byte interval. Each interval includes the transition from the preceding checkpoint.
 
-| Checkpoint | Log byte interval | Submits | Viewport | Quad | Indexed quad | Fill | Memory blit | Upload | Palette pack | Shape draw |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Select Player | 606272–909798 | 204 | 204 | 204 | 408 | 0 | 0 | 0 | 0 | 0 |
-| On-screen keyboard | 909798–2205660 | 806 | 807 | 807 | 2,167 | 0 | 0 | 79 | 0 | 4 |
-| Main menu | 2205660–3545174 | 763 | 802 | 798 | 2,273 | 4 | 0 | 209 | 5 | 82 |
-| Single Player | 3545174–4118887 | 364 | 364 | 364 | 795 | 0 | 0 | 67 | 0 | 39 |
-| Random Map setup | 4118887–4972321 | 405 | 442 | 439 | 1,337 | 3 | 0 | 501 | 5 | 292 |
+| Checkpoint | Log byte interval | Submits | Viewport | Quad | Indexed quad | Fill | Memory blit | Non-CLUT upload | CLUT upload | Palette pack | Shape draw |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Early boot | 0–147046 | 41 | 88 | 78 | 151 | 10 | 2 | 60 | 8 | 8 | 21 |
+| Select Player | 606272–909798 | 204 | 204 | 204 | 408 | 0 | 0 | 0 | 0 | 0 | 0 |
+| On-screen keyboard | 909798–2205660 | 806 | 807 | 807 | 2,167 | 0 | 0 | 79 | 0 | 0 | 4 |
+| Main menu | 2205660–3545174 | 763 | 802 | 798 | 2,273 | 4 | 0 | 204 | 5 | 5 | 82 |
+| Single Player | 3545174–4118887 | 364 | 364 | 364 | 795 | 0 | 0 | 67 | 0 | 0 | 39 |
+| Random Map setup | 4118887–4972321 | 405 | 442 | 439 | 1,337 | 3 | 0 | 496 | 5 | 5 | 292 |
+
+CLUT uploads in this run are the format-`0x00`, 16×16 transfers to GS base `0x1F00` from the palette packer. Both early boot memory blits have a null source and the fill flag `0x400`. The observed intervals contain zero copy calls at this seam. Packet counts describe submissions and intermediate work. They do not isolate which calls contributed individual pixels.
 
 The later checkpoints labeled settings, map, pause and resume in that run still showed Random Map setup. No gameplay, minimap, HUD or pause coverage is attributed to those intervals.
 
