@@ -1,6 +1,6 @@
 # PC GPU UI coverage trace
 
-Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is available in PC Release builds as well as diagnostic builds. Each `[ui-coverage]` event has a shared sequence number, a guest submission interval, and the caller's return address. Interval zero is the period before the first observed submission. A `submit` event marks entry to the guest submission routine. Its sequence establishes ordering across hooks, including draws that occur after entry. On PC, a `present` event records the host frame number and extent after the frame draw is queued and immediately before the window completes its draw and swap. Its `submit` value identifies the most recent observed guest submission at that boundary. Host frames can repeat an interval or skip intervening intervals, and the value does not identify which guest submission produced the pixels. A `?` marks unavailable metadata or a host event with no guest return address.
+Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is available in PC Release builds as well as diagnostic builds. Each `[ui-coverage]` event has a shared sequence number, a guest submission interval, and the caller's return address. Interval zero is the period before the first observed submission. A `submit` event marks entry to the guest submission routine. Its sequence establishes ordering across hooks, including draws that occur after entry. On PC, a `present` event records the host frame number and extent after the frame draw is queued and immediately before the window completes its draw and swap. Its `submit` value identifies the most recent observed guest submission at that boundary. The trace mutex orders records and counter updates. The presenter reads the extent before taking that lock, so guest submissions can advance between frame selection, the extent read, and the trace write. Host frames can repeat an interval or skip intervening intervals. The counters describe an observation interval and the frame extent describes the presentation sampled by the callback. A `?` marks unavailable metadata or a host event with no guest return address.
 
 | Events | Observed producer and fields |
 | --- | --- |
@@ -10,7 +10,7 @@ Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is av
 | `font-transfer` | Candidate guest font-transfer entry. The caller and subsequent upload can be correlated by sequence. |
 | `shape-load`, `shape-draw` | Shape loader and both known guest shape draw entry points. Draw records identify the source object and its data pointer, destination area and observed backing-buffer field, coordinates, SLP frame and flags. The loader correlates object identity with asset name and resource ID. |
 
-The wrappers forward execution to the existing producers. They log metadata only, with no GL calls or pixel dumps. Hook installation records identify unavailable entry points. The trace counts calls at the selected seams. Multiple records can belong to a single visible draw, and producers that submit DMA directly or enter through other paths can bypass these hooks. No shape-specific palette or cursor attribution should be inferred from nearby events alone.
+The wrappers forward execution to the existing producers. They log metadata only, with no GL calls or pixel dumps. Hook installation records identify unavailable entry points. The trace counts calls at the selected seams. Multiple records can belong to a single visible draw. Direct DMA and unhooked producers can bypass these hooks entirely. The GS-backed screenshots support screen-level correlation only. Pixel attribution requires a link between producer records and the presented frame. No shape-specific palette or cursor attribution should be inferred from nearby events alone.
 
 ## Standard PC checkpoints
 
@@ -93,8 +93,8 @@ The paired `build/s3-worker-observe-driver.log` and `build/s3-worker-strict-driv
 | Visible content or producer | Measured coverage |
 | --- | --- |
 | Menu and dialog pixels | Observed in the standard GS-backed PC captures. The counts above cover calls at the selected guest hooks. Per-pixel attribution is unresolved. |
-| HUD, minimap and pause | No counts. Start Game left the lobby visible. |
+| HUD, minimap and pause | Unmeasured and blocked. Both archived Start Game attempts left the Random Map lobby visible. No gameplay or pause frame was verified. |
 | Copies, direct DMA and direct-color surfaces | Zero copies at the selected memory-blit hook in the sampled intervals. Copies and uploads outside the observed entry points, and the source of the recurring direct-color surfaces, remain unresolved. |
 | Cursor and FMV | Cursor composition and the FMV presentation route remain unresolved. |
 
-The strict GPU path still lacks menu and HUD rendering. The [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md) describe the observation points and scenario steps.
+PC startup with `AOE2_MAP_GPU=1` and `AOE2_GPU_STRICT=1` now exits with an explicit missing-menu and missing-HUD error before opening a window. The black captures above predate this startup check. Visible GPU-only UI remains blocked on the menu and HUD producers. The [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md) describe the observation points and scenario steps.

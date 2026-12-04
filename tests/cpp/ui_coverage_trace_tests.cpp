@@ -46,22 +46,32 @@ int main(int argc, char** argv) {
     assert(output);
     sample.Record(output, "shape-draw", "01234567", "fixture");
     sample.Record(output, "submit", "01234567", "fixture");
-    std::thread host([&] { sample.Record(output, "present", "?", "size=640x448"); });
-    sample.Record(output, "upload", "01234567", "fixture");
+    constexpr unsigned frames = 64;
+    std::thread host([&] {
+        for (unsigned frame = 0; frame < frames; ++frame)
+            sample.Record(output, "present", "?", "size=640x448");
+    });
+    for (unsigned frame = 0; frame < frames; ++frame)
+        sample.Record(output, "submit", "01234567", "fixture");
     host.join();
-    sample.Record(output, "submit", "01234567", "fixture");
-    sample.Record(output, "present", "?", "size=640x448");
+
     std::rewind(output);
     char line[160];
-    for (unsigned sequence = 1; sequence <= 6; ++sequence) {
+    unsigned submits = 0;
+    unsigned presents = 0;
+    for (unsigned sequence = 1; sequence <= 2 + 2 * frames; ++sequence) {
         assert(std::fgets(line, sizeof(line), output));
         const std::string_view record(line);
-        const unsigned submit = sequence == 1 ? 0 : (sequence < 5 ? 1 : 2);
+        if (record.find("event=submit") != std::string_view::npos) ++submits;
         assert(record.starts_with("[ui-coverage] seq=" + std::to_string(sequence) +
-                                  " submit=" + std::to_string(submit) + " "));
-        if (record.find("event=present") != std::string_view::npos)
-            assert(record.ends_with(sequence == 6 ? "frame=2\n" : "frame=1\n"));
+                                  " submit=" + std::to_string(submits) + " "));
+        if (record.find("event=present") != std::string_view::npos) {
+            ++presents;
+            assert(record.ends_with("size=640x448 frame=" + std::to_string(presents) + "\n"));
+        }
     }
+    assert(submits == frames + 1);
+    assert(presents == frames);
     assert(!std::fgets(line, sizeof(line), output));
     std::fclose(output);
 }
