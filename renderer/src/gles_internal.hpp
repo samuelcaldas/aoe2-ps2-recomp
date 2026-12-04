@@ -60,7 +60,6 @@ public:
         scissor_ = glIsEnabled(GL_SCISSOR_TEST);
         blend_ = glIsEnabled(GL_BLEND);
         depth_ = glIsEnabled(GL_DEPTH_TEST);
-        for (GLuint i = 0; i < 2; ++i) SaveAttribute(i);
         if (ui_) {
             const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
             if (version && std::string_view(version).starts_with("OpenGL ES 3.")) {
@@ -74,6 +73,14 @@ public:
                     glActiveTexture(GL_TEXTURE0);
                 }
                 es3_ = true;
+                const auto gen = reinterpret_cast<GenVertexArrays>(eglGetProcAddress("glGenVertexArrays"));
+                bind_vao_ = reinterpret_cast<BindVertexArray>(eglGetProcAddress("glBindVertexArray"));
+                delete_vao_ = reinterpret_cast<DeleteVertexArrays>(eglGetProcAddress("glDeleteVertexArrays"));
+                if (gen && bind_vao_ && delete_vao_) {
+                    glGetIntegerv(vertex_array_binding, &previous_vao_);
+                    gen(1, &vao_);
+                    if (vao_) bind_vao_(vao_);
+                }
                 discard_ = glIsEnabled(rasterizer_discard);
                 glDisable(rasterizer_discard);
                 glGetIntegerv(read_framebuffer_binding, &read_framebuffer_);
@@ -87,11 +94,16 @@ public:
                 }
             }
         }
+        if (!es3_) for (GLuint i = 0; i < 2; ++i) SaveAttribute(i);
     }
-    bool Ready() const { return !es3_ || bind_sampler_; }
+    bool Ready() const { return !es3_ || (bind_sampler_ && vao_); }
 
     ~GlStateGuard() {
-        for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
+        if (vao_) {
+            bind_vao_(GLuint(previous_vao_));
+            delete_vao_(1, &vao_);
+        }
+        if (!es3_) for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
         for (GLuint i = 0; i < 4; ++i) {
             glActiveTexture(GL_TEXTURE0 + i);
             glBindTexture(GL_TEXTURE_2D, GLuint(textures_[i]));
@@ -140,6 +152,15 @@ private:
         {0x0D02}, {0x0D03}, {0x0D04}, // GL_PACK_ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS
         {0x0CF2}, {0x0CF3}, {0x0CF4}, // GL_UNPACK_ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS
     };
+    static constexpr GLenum vertex_array_binding = 0x85B5; // GL_VERTEX_ARRAY_BINDING
+    using GenVertexArrays = void (GL_APIENTRY *)(GLsizei, GLuint*);
+    using BindVertexArray = void (GL_APIENTRY *)(GLuint);
+    using DeleteVertexArrays = void (GL_APIENTRY *)(GLsizei, const GLuint*);
+    BindVertexArray bind_vao_ = nullptr;
+    DeleteVertexArrays delete_vao_ = nullptr;
+    GLuint vao_ = 0;
+    GLint previous_vao_ = 0;
+
     const bool ui_;
     using BindSampler = void (GL_APIENTRY *)(GLuint, GLuint);
     static constexpr GLenum sampler_binding = 0x8919; // GL_SAMPLER_BINDING

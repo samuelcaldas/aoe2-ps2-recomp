@@ -133,8 +133,17 @@ void test_sampling(GlesUiRenderer& renderer) {
 }
 
 void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
-    GLuint buffers[2]{}, read_framebuffer = 0;
-    glGenBuffers(2, buffers);
+    GLuint buffers[3]{}, read_framebuffer = 0, vao = 0;
+    glGenBuffers(3, buffers);
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
+    for (GLuint index = 0; index < 2; ++index) {
+        glVertexAttribIPointer(index, 2, GL_UNSIGNED_SHORT, 8,
+                               index == 0 ? nullptr : reinterpret_cast<void*>(4));
+        glEnableVertexAttribArray(index);
+    }
+    glVertexAttribDivisor(0, 3);
     glGenFramebuffers(1, &read_framebuffer);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[0]);
@@ -154,6 +163,18 @@ void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
 
     check(glIsEnabled(GL_RASTERIZER_DISCARD), "rasterizer discard state");
     GLint binding = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &binding);
+    check(binding == GLint(vao), "vertex array binding");
+    for (GLuint index = 0; index < 2; ++index) {
+        glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_INTEGER, &binding);
+        check(binding == GL_TRUE, "integer vertex attribute");
+        glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &binding);
+        check(binding == GL_TRUE, "vertex attribute enabled");
+        glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &binding);
+        check(binding == GLint(buffers[2]), "vertex attribute buffer");
+    }
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &binding);
+    check(binding == 3, "vertex attribute divisor");
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &binding);
     check(binding == GLint(buffers[0]), "pack buffer state");
     glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &binding);
@@ -174,7 +195,8 @@ void test_es3_state(GlesUiRenderer& renderer, const UiDrawList& list) {
     glActiveTexture(GL_TEXTURE0);
     glDeleteSamplers(1, &sampler);
     glDisable(GL_RASTERIZER_DISCARD);
-    glDeleteBuffers(2, buffers);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(3, buffers);
     glDeleteFramebuffers(1, &read_framebuffer);
     check(glGetError() == GL_NO_ERROR, "restoring ES3 state");
 }
