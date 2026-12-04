@@ -30,25 +30,41 @@ private:
         UiFormat format;
     };
 
-    enum Uniform { kSource, kPalette, kSourceSize, kSampleOrigin, kSampleStep, kRemainder, kDivisor, kFormat,
-                   kColorKey, kModulation, kUniformCount };
-
     bool upload(const UiDrawList& list);
+    bool upload_surface(UiKey key, const UiSurface& source);
     bool attach(const Surface& surface) const;
     bool draw(const UiDraw& command);
     bool draw_texture(const UiDraw& command, const UiTexture& operation, const Surface& target,
                       const ClipRect& area);
     uint32_t snapshot(const Surface& target);
+    bool prepare_snapshot(const Surface& target);
     void clear_resources();
 
-    uint32_t program_ = 0;
-    uint32_t framebuffer_ = 0;
-    uint32_t vertex_buffer_ = 0;
-    uint32_t scratch_ = 0;
-    uint32_t scratch_width_ = 0, scratch_height_ = 0;
-    int32_t uniforms_[kUniformCount]{};
-    std::unordered_map<UiKey, Surface> surfaces_;
-    std::unordered_map<UiKey, uint32_t> palettes_;
+    enum Uniform { SOURCE, PALETTE, SOURCE_SIZE, SAMPLE_ORIGIN, SAMPLE_STEP, REMAINDER, DIVISOR, FORMAT,
+                   COLOR_KEY, MODULATION, UNIFORM_COUNT };
+
+    bool initialize_geometry();
+    void bind_pipeline() const;
+    bool draw_commands(const UiDrawList& list);
+    bool rasterize(const UiDrawList& list);
+    void bind_sampling(const UiDraw& command, const UiTexture& operation, const ClipRect& area) const;
+    void bind_material(const UiTexture& operation, const Surface& source) const;
+
+    struct Pipeline {
+        uint32_t program = 0;
+        uint32_t framebuffer = 0;
+        uint32_t vertex_buffer = 0;
+        int32_t uniforms[UNIFORM_COUNT]{};
+    };
+
+    struct Resources {
+        Surface scratch{};
+        std::unordered_map<UiKey, Surface> surfaces;
+        std::unordered_map<UiKey, uint32_t> palettes;
+    };
+
+    Pipeline pipeline_;
+    Resources resources_;
 };
 
 } // namespace aoe2::renderer

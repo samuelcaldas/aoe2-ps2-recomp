@@ -14,13 +14,13 @@ GlesUiRenderer::~GlesUiRenderer() { teardown(); }
 #if defined(__SWITCH__) || defined(AOE2_HAS_GLES)
 namespace {
 
-constexpr const char* kVertex = R"(
+constexpr const char* VERTEX = R"(
 attribute vec2 a_pos;
 void main() {
     gl_Position = vec4(a_pos, 0.0, 1.0);
 })";
 
-constexpr const char* kFragment = R"(
+constexpr const char* FRAGMENT = R"(
 precision highp float;
 uniform highp sampler2D u_source;
 uniform highp sampler2D u_palette;
@@ -121,6 +121,12 @@ GLuint new_texture(GLenum format, uint32_t width, uint32_t height, const void* p
     return texture;
 }
 
+int shader_format(UiFormat format) {
+    if (format == UiFormat::Indexed8) return 1;
+    if (format == UiFormat::Rgb5551) return 2;
+    return 0;
+}
+
 GLenum upload_format(UiFormat format) {
     if (format == UiFormat::Indexed8) return GL_LUMINANCE;
     if (format == UiFormat::Rgb5551) return GL_LUMINANCE_ALPHA;
@@ -144,39 +150,60 @@ void split_uniform(GLint uniform, int64_t x, int64_t y) {
     glUniform4f(uniform, float(x / base), float(y / base), float(x % base), float(y % base));
 }
 
+GLuint build_program() {
+    const GLuint vertex = gles::Compile(GL_VERTEX_SHADER, VERTEX);
+    if (!vertex) return 0;
+    const GLuint fragment = gles::Compile(GL_FRAGMENT_SHADER, FRAGMENT);
+    if (fragment) return gles::Link(vertex, fragment);
+    glDeleteShader(vertex);
+    return 0;
+}
+
+ClipRect visible_area(const UiDraw& command, uint32_t width, uint32_t height) {
+    const auto& dst = command.destination;
+    const auto& clip = command.clip;
+    return {
+        std::max({0, dst.left, clip.left}), std::max({0, dst.top, clip.top}),
+        std::min({int32_t(width), dst.right, clip.right}),
+        std::min({int32_t(height), dst.bottom, clip.bottom})};
+}
+
+bool draw_fill(const UiFill& fill) {
+    const auto& color = fill.color;
+    glClearColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    return true;
+}
+
 } // namespace
 
 bool GlesUiRenderer::initialize() {
-    if (program_) return true;
+    if (pipeline_.program) return true;
     if (!gl::LoadFunctions()) return false;
-    const GLuint vertex = gles::Compile(GL_VERTEX_SHADER, kVertex);
-    if (!vertex) return false;
-    const GLuint fragment = gles::Compile(GL_FRAGMENT_SHADER, kFragment);
-    if (!fragment) {
-        glDeleteShader(vertex);
-        return false;
-    }
-    program_ = gles::Link(vertex, fragment);
-    if (!program_) return false;
-
-    constexpr std::array<const char*, kUniformCount> names{
+    pipeline_.program = build_program();
+    if (!pipeline_.program) return false;
+    constexpr std::array<const char*, UNIFORM_COUNT> names{
         "u_source", "u_palette", "u_source_size", "u_sample_origin", "u_sample_step",
         "u_remainder", "u_divisor", "u_format", "u_color_key", "u_modulation"};
-    for (size_t i = 0; i < names.size(); ++i) uniforms_[i] = glGetUniformLocation(program_, names[i]);
+    for (size_t i = 0; i < names.size(); ++i) pipeline_.uniforms[i] = glGetUniformLocation(pipeline_.program, names[i]);
 
+    if (initialize_geometry()) return true;
+    teardown();
+    return false;
+}
+
+bool GlesUiRenderer::initialize_geometry() {
     GLint previous_buffer = 0;
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
-    glGenBuffers(1, &vertex_buffer_);
-    glGenFramebuffers(1, &framebuffer_);
-    if (vertex_buffer_) {
+    glGenBuffers(1, &pipeline_.vertex_buffer);
+    glGenFramebuffers(1, &pipeline_.framebuffer);
+    if (pipeline_.vertex_buffer) {
         constexpr float triangle[]{-1, -1, 3, -1, -1, 3};
-        glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
+        glBindBuffer(GL_ARRAY_BUFFER, pipeline_.vertex_buffer);
         glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle, GL_STATIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, GLuint(previous_buffer));
     }
-    if (glGetError() == GL_NO_ERROR && framebuffer_ && vertex_buffer_) return true;
-    teardown();
-    return false;
+    return glGetError() == GL_NO_ERROR && pipeline_.framebuffer && pipeline_.vertex_buffer;
 }
 
 bool GlesUiRenderer::attach(const Surface& surface) const {
@@ -189,98 +216,103 @@ bool GlesUiRenderer::upload(const UiDrawList& list) {
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 0);
     for (const auto& [key, source] : list.Surfaces()) {
-        const GLuint texture = new_texture(upload_format(source.format), source.width, source.height,
-                                           source.pixels.empty() ? nullptr : source.pixels.data());
-        if (!texture) return false;
-        const Surface surface{texture, source.width, source.height, source.format};
-        surfaces_.emplace(key, surface);
-        if (source.format != UiFormat::RenderTarget) continue;
-        if (!attach(surface)) return false;
-        glClear(GL_COLOR_BUFFER_BIT);
+        if (!upload_surface(key, source)) return false;
     }
     for (const auto& [key, palette] : list.Palettes()) {
         const GLuint texture = new_texture(GL_RGBA, 256, 1, palette.data());
         if (!texture) return false;
-        palettes_.emplace(key, texture);
+        resources_.palettes.emplace(key, texture);
     }
     return glGetError() == GL_NO_ERROR;
 }
 
+bool GlesUiRenderer::upload_surface(UiKey key, const UiSurface& source) {
+    const GLuint texture = new_texture(upload_format(source.format), source.width, source.height,
+                                       source.pixels.empty() ? nullptr : source.pixels.data());
+    if (!texture) return false;
+    const Surface surface{texture, source.width, source.height, source.format};
+    resources_.surfaces.emplace(key, surface);
+    if (source.format != UiFormat::RenderTarget) return true;
+    if (!attach(surface)) return false;
+    glClear(GL_COLOR_BUFFER_BIT);
+    return true;
+}
+
 uint32_t GlesUiRenderer::snapshot(const Surface& target) {
-    if (!scratch_) glGenTextures(1, &scratch_);
-    if (!scratch_) return 0;
-    glBindTexture(GL_TEXTURE_2D, scratch_);
-    if (scratch_width_ != target.width || scratch_height_ != target.height) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, target.width, target.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        if (glGetError() != GL_NO_ERROR) return 0;
-        scratch_width_ = target.width;
-        scratch_height_ = target.height;
-    }
+    auto& scratch = resources_.scratch;
+    if (!prepare_snapshot(target)) return 0;
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, target.width, target.height);
-    return scratch_;
+    return scratch.texture;
+}
+
+bool GlesUiRenderer::prepare_snapshot(const Surface& target) {
+    auto& scratch = resources_.scratch;
+    if (scratch.texture && scratch.width == target.width && scratch.height == target.height) {
+        glBindTexture(GL_TEXTURE_2D, scratch.texture);
+        return true;
+    }
+    if (scratch.texture) glDeleteTextures(1, &scratch.texture);
+    scratch = {new_texture(GL_RGBA, target.width, target.height, nullptr),
+               target.width, target.height, UiFormat::RenderTarget};
+    if (glGetError() == GL_NO_ERROR && scratch.texture) return true;
+    if (scratch.texture) glDeleteTextures(1, &scratch.texture);
+    scratch = {};
+    return false;
 }
 
 bool GlesUiRenderer::draw_texture(const UiDraw& command, const UiTexture& operation,
                                   const Surface& target, const ClipRect& area) {
-    const auto& source = surfaces_.at(operation.source);
+    const auto& source = resources_.surfaces.at(operation.source);
     const GLuint texture = operation.source == command.target ? snapshot(target) : source.texture;
     if (!texture) return false;
     glBindTexture(GL_TEXTURE_2D, texture);
 
-    int format = 0;
-    if (source.format == UiFormat::Rgb5551) format = 2;
-    if (source.format == UiFormat::Indexed8) {
-        format = 1;
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, palettes_.at(*operation.palette));
-        glActiveTexture(GL_TEXTURE0);
-    }
-    glUniform1i(uniforms_[kFormat], format);
-    glUniform2f(uniforms_[kSourceSize], float(source.width), float(source.height));
-    const auto& dst = command.destination;
-    const auto& crop = operation.crop;
-    const auto x = sample_axis(area.left, dst.left, dst.right, crop.left, crop.right);
-    const auto y = sample_axis(area.top, dst.top, dst.bottom, crop.top, crop.bottom);
-    glUniform4f(uniforms_[kSampleOrigin], area.left, area.top, float(x.texel), float(y.texel));
-    glUniform2f(uniforms_[kSampleStep], float(x.step), float(y.step));
-    split_uniform(uniforms_[kRemainder], x.remainder, y.remainder);
-    split_uniform(uniforms_[kDivisor], x.divisor, y.divisor);
-    const auto& modulation = operation.modulation;
-    glUniform4f(uniforms_[kModulation], modulation[0], modulation[1], modulation[2], modulation[3]);
-    if (const auto& key = operation.colorKey)
-        glUniform4f(uniforms_[kColorKey], (*key)[0], (*key)[1], (*key)[2], (*key)[3]);
-    if (!operation.colorKey) glUniform4f(uniforms_[kColorKey], -1, -1, -1, -1);
+    bind_material(operation, source);
+    bind_sampling(command, operation, area);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     return true;
 }
 
-bool GlesUiRenderer::draw(const UiDraw& command) {
-    const auto& target = surfaces_.at(command.target);
+void GlesUiRenderer::bind_material(const UiTexture& operation, const Surface& source) const {
+    const int format = shader_format(source.format);
+    if (source.format == UiFormat::Indexed8) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, resources_.palettes.at(*operation.palette));
+        glActiveTexture(GL_TEXTURE0);
+    }
+    glUniform1i(pipeline_.uniforms[FORMAT], format);
+    glUniform2f(pipeline_.uniforms[SOURCE_SIZE], float(source.width), float(source.height));
+    const auto& modulation = operation.modulation;
+    glUniform4f(pipeline_.uniforms[MODULATION], modulation[0], modulation[1], modulation[2], modulation[3]);
+    if (const auto& key = operation.colorKey)
+        glUniform4f(pipeline_.uniforms[COLOR_KEY], (*key)[0], (*key)[1], (*key)[2], (*key)[3]);
+    if (!operation.colorKey) glUniform4f(pipeline_.uniforms[COLOR_KEY], -1, -1, -1, -1);
+}
+
+void GlesUiRenderer::bind_sampling(const UiDraw& command, const UiTexture& operation, const ClipRect& area) const {
     const auto& dst = command.destination;
-    const auto& clip = command.clip;
-    const ClipRect area{
-        std::max({0, dst.left, clip.left}), std::max({0, dst.top, clip.top}),
-        std::min({int32_t(target.width), dst.right, clip.right}),
-        std::min({int32_t(target.height), dst.bottom, clip.bottom})};
+    const auto& crop = operation.crop;
+    const auto x = sample_axis(area.left, dst.left, dst.right, crop.left, crop.right);
+    const auto y = sample_axis(area.top, dst.top, dst.bottom, crop.top, crop.bottom);
+    glUniform4f(pipeline_.uniforms[SAMPLE_ORIGIN], area.left, area.top, float(x.texel), float(y.texel));
+    glUniform2f(pipeline_.uniforms[SAMPLE_STEP], float(x.step), float(y.step));
+    split_uniform(pipeline_.uniforms[REMAINDER], x.remainder, y.remainder);
+    split_uniform(pipeline_.uniforms[DIVISOR], x.divisor, y.divisor);
+}
+
+bool GlesUiRenderer::draw(const UiDraw& command) {
+    const auto& target = resources_.surfaces.at(command.target);
+    const auto area = visible_area(command, target.width, target.height);
     if (area.Empty()) return true;
     if (!attach(target)) return false;
     glViewport(0, 0, target.width, target.height);
     glScissor(area.left, area.top, area.right - area.left, area.bottom - area.top);
-    if (const auto* fill = std::get_if<UiFill>(&command.operation)) {
-        const auto& color = fill->color;
-        glClearColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        return true;
-    }
+    if (const auto* fill = std::get_if<UiFill>(&command.operation)) return draw_fill(*fill);
     return draw_texture(command, std::get<UiTexture>(command.operation), target, area);
 }
 
 bool GlesUiRenderer::render(const UiDrawList& list) {
-    if (!program_) return false;
+    if (!pipeline_.program) return false;
     clear_resources();
     const gles::GlStateGuard guard;
     for (const auto& command : list.Commands()) {
@@ -288,56 +320,68 @@ bool GlesUiRenderer::render(const UiDrawList& list) {
     }
 
     const RasterState raster_state;
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-    if (!upload(list)) {
-        clear_resources();
-        return false;
-    }
-    glEnable(GL_SCISSOR_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);
-    glUseProgram(program_);
-    glUniform1i(uniforms_[kSource], 0);
-    glUniform1i(uniforms_[kPalette], 1);
-    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-    const bool drawn = std::ranges::all_of(list.Commands(), [this](const auto& command) {
-        return draw(std::get<UiDraw>(command));
-    });
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-    if (glGetError() == GL_NO_ERROR && drawn) return true;
+    glBindFramebuffer(GL_FRAMEBUFFER, pipeline_.framebuffer);
+    if (rasterize(list)) return true;
     clear_resources();
     return false;
 }
 
+void GlesUiRenderer::bind_pipeline() const {
+    glEnable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glUseProgram(pipeline_.program);
+    glUniform1i(pipeline_.uniforms[SOURCE], 0);
+    glUniform1i(pipeline_.uniforms[PALETTE], 1);
+    glBindBuffer(GL_ARRAY_BUFFER, pipeline_.vertex_buffer);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+}
+
+bool GlesUiRenderer::rasterize(const UiDrawList& list) {
+    const bool uploaded = upload(list);
+    const bool drawn = uploaded && draw_commands(list);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    return glGetError() == GL_NO_ERROR && drawn;
+}
+
+bool GlesUiRenderer::draw_commands(const UiDrawList& list) {
+    bind_pipeline();
+    return std::ranges::all_of(list.Commands(), [this](const auto& command) {
+        return draw(std::get<UiDraw>(command));
+    });
+}
+
 bool GlesUiRenderer::read_rgba(UiKey key, std::span<UiColor> out) const {
     if (!target_texture(key)) return false;
-    const auto& surface = surfaces_.at(key);
+    const auto& surface = resources_.surfaces.at(key);
     if (out.size() < size_t(surface.width) * surface.height) return false;
     const gles::GlStateGuard guard;
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-    if (!attach(surface)) return false;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, surface.width, surface.height, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, pipeline_.framebuffer);
+    const bool attached = attach(surface);
+    if (attached) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, surface.width, surface.height, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-    return glGetError() == GL_NO_ERROR;
+    return glGetError() == GL_NO_ERROR && attached;
 }
 
 void GlesUiRenderer::clear_resources() {
-    for (const auto& [key, surface] : surfaces_) glDeleteTextures(1, &surface.texture);
-    for (const auto& [key, texture] : palettes_) glDeleteTextures(1, &texture);
-    surfaces_.clear();
-    palettes_.clear();
+    for (const auto& [key, surface] : resources_.surfaces) glDeleteTextures(1, &surface.texture);
+    for (const auto& [key, texture] : resources_.palettes) glDeleteTextures(1, &texture);
+    resources_.surfaces.clear();
+    resources_.palettes.clear();
 }
 
 void GlesUiRenderer::teardown() {
     clear_resources();
-    if (scratch_) glDeleteTextures(1, &scratch_);
-    if (framebuffer_) glDeleteFramebuffers(1, &framebuffer_);
-    if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
-    if (program_) glDeleteProgram(program_);
-    scratch_ = scratch_width_ = scratch_height_ = framebuffer_ = vertex_buffer_ = program_ = 0;
+    if (resources_.scratch.texture) glDeleteTextures(1, &resources_.scratch.texture);
+    if (pipeline_.framebuffer) glDeleteFramebuffers(1, &pipeline_.framebuffer);
+    if (pipeline_.vertex_buffer) glDeleteBuffers(1, &pipeline_.vertex_buffer);
+    if (pipeline_.program) glDeleteProgram(pipeline_.program);
+    resources_.scratch = {};
+    pipeline_ = {};
 }
 #else
 bool GlesUiRenderer::initialize() { return false; }
@@ -347,8 +391,8 @@ void GlesUiRenderer::teardown() {}
 #endif
 
 uint32_t GlesUiRenderer::target_texture(UiKey key) const {
-    const auto found = surfaces_.find(key);
-    if (found == surfaces_.end() || found->second.format != UiFormat::RenderTarget) return 0;
+    const auto found = resources_.surfaces.find(key);
+    if (found == resources_.surfaces.end() || found->second.format != UiFormat::RenderTarget) return 0;
     return found->second.texture;
 }
 
