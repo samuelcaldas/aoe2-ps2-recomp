@@ -60,13 +60,41 @@ With strict GPU presentation enabled, the Debug run logged missing GPU menus. Al
 
 The log is `build/desktop-validation/scenario-main-menu-s3-review-strict.log`. The capture offsets are in `build/s3-review-strict-driver.log`. The counts describe guest activity during the attempt. They establish no visible GPU UI coverage.
 
+## Debug review replay
+
+A replay of the PC driver captured Select Player and the New Player confirmation with standard presentation. The replay stopped with the confirmation still visible, so its Main Menu and HUD checkpoints have no counts. With strict presentation, all 18 boot and menu captures had zero RGB intensity and the driver reported `GPU menus unavailable`. The menu timing in that run identifies an attempted checkpoint.
+
+| Presentation and captured screen | Log byte interval | Host presents | Guest submits | Viewports | Quads | Indexed-quad builder | Texture uploads | CLUT uploads | Packet fills | Memory fills | Copies at the traced hook |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard boot loading | 28625–126657 | 31 | 3 | 42 | 38 | 132 | 43 | 5 | 4 | 0 | 0 |
+| Standard Select Player | 314157–559243 | 28 | 147 | 148 | 148 | 325 | 16 | 0 | 0 | 0 | 0 |
+| Standard New Player confirmation | 2827617–3126882 | 40 | 185 | 185 | 185 | 373 | 0 | 0 | 0 | 0 | 0 |
+| Strict boot, black capture | 146520–372494 | 181 | 134 | 134 | 134 | 270 | 0 | 0 | 0 | 0 | 0 |
+| Strict Main Menu attempt, black capture | 3952723–4365553 | 947 | 212 | 212 | 212 | 424 | 0 | 0 | 0 | 0 | 0 |
+
+These runs used the Debug executable present before the review rebuild. The standard run log is `build/desktop-validation/scenario-random-map-start-s3-review1-observe-retry.log` and the strict log is `build/desktop-validation/scenario-main-menu-s3-review1-strict.log`. See `build-host/s3-observe-retry-counts.log` and `build-host/s3-strict-counts.log` for the screenshot paths and byte offsets. The counts show guest producer activity during the observed transitions.
+
+## Review scenarios
+
+The native-graphics Debug executable produced 18 non-black captures with standard presentation. The attempted Main Menu checkpoint still showed the New Player confirmation. All 18 strict captures had a maximum RGB channel value of zero, including the attempted Main Menu checkpoint. No HUD was visible. The case names below describe the actual captured screen.
+
+| Presentation and screen | Log byte interval | Host presents | Guest submits | Viewports | Quads | Indexed-quad builder | Texture uploads | CLUT uploads | Packet fills | Memory fills | Copies at the traced hook |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard loading | 30017–130284 | 32 | 3 | 43 | 39 | 140 | 57 | 5 | 4 | 0 | 0 |
+| Standard Select Player | 307265–558168 | 29 | 151 | 152 | 152 | 331 | 14 | 0 | 0 | 0 | 0 |
+| Standard New Player confirmation | 3073207–3422850 | 38 | 216 | 216 | 216 | 437 | 0 | 0 | 0 | 0 | 0 |
+| Strict boot, black | 137998–340841 | 180 | 114 | 115 | 115 | 252 | 14 | 0 | 0 | 0 | 0 |
+| Strict menu attempt, black | 3293274–3852739 | 949 | 293 | 293 | 293 | 635 | 37 | 0 | 0 | 0 | 0 |
+
+The paired `build/s3-worker-observe-driver.log` and `build/s3-worker-strict-driver.log` record capture paths and offsets in the corresponding scenario logs in `build/desktop-validation/`. The parser locates the trace marker anywhere on a line because unrelated diagnostics can write a prefix in the shared log. The measured CLUT writes match the palette packer and its 16×16 transfer destination. These measurements are counts of guest activity during each capture interval. The trace does not establish which producers wrote the visible pixels.
+
 ## Remaining coverage
 
 | Visible content or producer | Measured coverage |
 | --- | --- |
 | Menu and dialog pixels | Observed in the standard GS-backed PC captures. The counts above cover calls at the selected guest hooks. Per-pixel attribution is unresolved. |
 | HUD, minimap and pause | No counts. Start Game left the lobby visible. |
-| Copies, direct DMA and direct-color surfaces | Zero copies at the selected memory-blit hook in the sampled intervals. Copies through other routes and direct-color surface producers remain unresolved. |
+| Copies, direct DMA and direct-color surfaces | Zero copies at the selected memory-blit hook in the sampled intervals. Copies and uploads outside the observed entry points, and the source of the recurring direct-color surfaces, remain unresolved. |
 | Cursor and FMV | Cursor composition and the FMV presentation route remain unresolved. |
 
 The strict GPU path still lacks menu and HUD rendering. The [graphics intervention inventory](graphics-binary-intervention-map.md) and [desktop scenario guide](../validation-scenarios.md) describe the observation points and scenario steps.
