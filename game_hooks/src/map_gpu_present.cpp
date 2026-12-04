@@ -101,6 +101,11 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
     input.hud_rgba = state.hud;
     input.hud_rows = rows;
     if (!state.composer.Compose(input)) { LogOnce("compose failed, CPU path used"); return std::nullopt; }
+    static const auto first_frame = [] {
+        std::clog << "[map-gpu] composed first native GPU frame\n";
+        return true;
+    }();
+    (void)first_frame;
     return PS2OwnedPresentationFrame{nullptr, width, height, width * 4, state.composer.OutputTexture()};
 }
 

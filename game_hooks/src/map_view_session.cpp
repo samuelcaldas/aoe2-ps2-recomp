@@ -5,16 +5,13 @@
 #include "map_gpu_present.hpp"
 #include <exception>
 #include <iostream>
-#if defined(__SWITCH__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
-#include <switch.h>
-#endif
 
 namespace aoe2::game_hooks {
 
 MapViewSession::MapViewSession(PS2Runtime& runtime) {
     map_view::Install(runtime);
     runtime_ = &runtime;
-#if defined(__SWITCH__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
+#if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
     std::clog << "[native-presentation] map-only: menus and HUD are not implemented\n";
     runtime.setNativeFrameProvider([&runtime]() -> std::optional<PS2OwnedPresentationFrame> {
         auto map_snap = map_view::CaptureNative(runtime);
@@ -87,7 +84,6 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
         return std::nullopt;
     });
 #endif
-#if !defined(__SWITCH__) || defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
     runtime.setFrameCompositor([&runtime](PS2PresentationFrameView legacy) -> std::optional<PS2OwnedPresentationFrame> {
         auto snap = map_view::CaptureNative(runtime);
         if (snap && snap->indices_skipped && snap->indices.empty()) {
@@ -142,14 +138,13 @@ MapViewSession::MapViewSession(PS2Runtime& runtime) {
             composed->strideBytes
         };
     });
-#endif
 }
 
 MapViewSession::~MapViewSession() { Close(); }
 
 void MapViewSession::Close() {
     if (!runtime_) return;
-#if defined(__SWITCH__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
+#if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
     runtime_->setNativeFrameProvider(nullptr);
 #endif
     runtime_->setFrameCompositor(nullptr);

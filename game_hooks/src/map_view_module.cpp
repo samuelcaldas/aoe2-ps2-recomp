@@ -4,6 +4,7 @@
 #include "map_view_module_private.hpp"
 #include "map_view_observation_private.hpp"
 #include "ps2_runtime.h"
+#include "runtime/runtime_settings.h"
 #include <algorithm>
 #include <aoe2/game_hooks/map_view_config.hpp>
 #include <cstdlib>
@@ -56,9 +57,14 @@ std::optional<MapViewMode> ConfiguredMode() {
   std::ifstream file(path);
   if (!file.is_open()) return std::nullopt;
   return constrain_mode(ReadMapViewConfigFile(file));
-#else
-  return std::nullopt;
 #endif
+#if defined(__linux__) && !defined(__ANDROID__) && defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
+  // The GPU compositor needs the palette and layout from the legacy map submission.
+  const auto gpu = RuntimeSettings::Get("AOE2_MAP_GPU");
+  if (gpu && *gpu == "1")
+    return MapViewMode::Legacy;
+#endif
+  return std::nullopt;
 }
 std::shared_ptr<State> Find(PS2Runtime *runtime) {
   std::lock_guard lock(mutex);
