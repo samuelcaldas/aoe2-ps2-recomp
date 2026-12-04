@@ -64,24 +64,36 @@ renderer::MapPalette ToPalette(const map_view::Snapshot& map) {
     return palette;
 }
 
+void DiscardTarget(GpuState& state) {
+    state.has_target = false;
+    if (state.usable) state.renderer.Teardown();
+    state.initialized = false;
+}
+
 std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& map,
                                                      std::optional<renderer::RgbaFrameView> ui) {
     GpuState& state = State();
-    if (!Enabled() || !EnsureInitialized(state)) return std::nullopt;
+    if (!Enabled()) return std::nullopt;
     const bool strict = strict_enabled();
+    const auto rejected = rejected_pass.load(std::memory_order_acquire);
+    if (strict && state.has_target && state.generation <= rejected) {
+        strict_failure("previous GPU target invalidated by rejected map pass");
+        DiscardTarget(state);
+    }
+    if (!EnsureInitialized(state)) return std::nullopt;
     const auto generation = TakeLatestGeneration();
     if (strict && generation &&
         (generation->Generation() <= state.generation ||
          generation->Generation() <= rejected_pass.load(std::memory_order_acquire))) {
         strict_failure("stale map generation");
-        state.has_target = false;
+        DiscardTarget(state);
         return std::nullopt;
     }
     if (generation) {
-        if (!state.renderer.Render(*generation)) {
+        if (!state.renderer.Render(*generation, strict)) {
             if (strict) {
                 strict_failure("GPU map draw failed");
-                state.has_target = false;
+                DiscardTarget(state);
             }
             LogOnce("render failed");
             return std::nullopt;
@@ -93,8 +105,12 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
     if (state.has_target &&
         (state.freshness.Stale(GuestPassCount(), NowNs()) ||
          (strict && state.generation <= rejected_pass.load(std::memory_order_acquire)))) {
-        state.has_target = false;
-        if (strict) strict_failure("stale or rejected map target");
+        if (strict) {
+            strict_failure("stale or rejected map target");
+            DiscardTarget(state);
+        } else {
+            state.has_target = false;
+        }
         LogOnce("GPU map target dropped");
     }
     if (!state.has_target) return std::nullopt;
@@ -126,6 +142,11 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
     if (ui) input.hud_rgba = state.hud;
     input.hud_rows = rows;
     if (!state.composer.Compose(input)) { LogOnce("compose failed"); return std::nullopt; }
+    if (strict && state.generation <= rejected_pass.load(std::memory_order_acquire)) {
+        strict_failure("map pass rejected during GPU composition");
+        DiscardTarget(state);
+        return std::nullopt;
+    }
     static const auto first_frame = [] {
         std::clog << "[map-gpu] composed first native GPU frame\n";
         return true;
@@ -148,9 +169,7 @@ void RetireStrictMapTarget() {
     NoteGpuFrameMissed();
     GpuState& state = State();
     state.generation = GuestPassCount();
-    state.has_target = false;
-    if (state.usable) state.renderer.Teardown();
-    state.initialized = false;
+    DiscardTarget(state);
 }
 
 PS2OwnedPresentationFrame ClearStrictFrame() {

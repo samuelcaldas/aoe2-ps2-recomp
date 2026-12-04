@@ -131,6 +131,17 @@ void TestRejectsUnsealed(GlesMapRenderer& renderer) {
     CHECK(!renderer.Render(list));
 }
 
+void TestStrictRejectsMissingImage(GlesMapRenderer& renderer) {
+    MapDrawList list(1, 8, 8);
+    MapDrawCommand command;
+    command.image = 1;
+    command.clip = {0, 0, 8, 8};
+    list.Append(command);
+    list.Seal();
+    CHECK(renderer.Render(list));
+    CHECK(!renderer.Render(list, true));
+}
+
 }  // namespace
 
 int main() {
@@ -145,6 +156,7 @@ int main() {
         TestRandomListsMatchReference(renderer, features);
     TestRestoresCallerState(renderer);
     TestRejectsUnsealed(renderer);
+    TestStrictRejectsMissingImage(renderer);
     renderer.Teardown();
     if (g_failures) { std::cerr << g_failures << " failure(s)\n"; return 1; }
     std::cout << "gles_map_renderer: GPU matches reference\n";

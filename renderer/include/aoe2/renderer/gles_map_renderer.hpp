@@ -48,8 +48,8 @@ public:
     /// Compiles the indexed shader; false if the context lacks support.
     bool Initialize();
     /// Rasterizes list in emission order into the indexed target (resized as needed).
-    /// Returns false for an unsealed list or GL failure.
-    bool Render(const MapDrawList& list);
+    /// Returns false for an unsealed list, GL failure, or missing draw resources in strict mode.
+    bool Render(const MapDrawList& list, bool strict = false);
     /// Copies the target's indices (row-major, row 0 = list row 0) into out.
     bool ReadIndices(std::span<uint8_t> out) const;
     uint32_t TargetTexture() const noexcept { return target_texture_; }
@@ -75,7 +75,7 @@ private:
 
     bool EnsureTarget(uint32_t width, uint32_t height);
     void ClearTarget();
-    void DrawShape(const MapDrawCommand& command, const MapDrawList& list);
+    bool DrawShape(const MapDrawCommand& command, const MapDrawList& list, bool strict);
     void DrawFill(const MapDrawCommand& command);
     void DrawQuad(float x0, float y0, float x1, float y1, bool mirror);
     void SetCommandUniforms(const MapDrawCommand& command, bool has_lut);

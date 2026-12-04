@@ -217,19 +217,20 @@ void GlesMapRenderer::SnapshotDestination(const ClipRect& area) {
     glActiveTexture(GL_TEXTURE0);
 }
 
-void GlesMapRenderer::DrawShape(const MapDrawCommand& command, const MapDrawList& list) {
+bool GlesMapRenderer::DrawShape(const MapDrawCommand& command, const MapDrawList& list, bool strict) {
     const auto image = list.ShareImage(command.image);
     const GLuint texture = cache_.Acquire(image);
-    if (!texture) return;  // missing image: RasterizeReference counts it
-    const LutId lut = image->HasClass(TexelClass::Shadow) ? command.shadow_lut : 0;
-    const bool has_lut = lut && BindLut(lut);
+    if (!texture) return false;
+    const bool uses_shadow = image->HasClass(TexelClass::Shadow);
+    const bool has_lut = uses_shadow && command.shadow_lut && BindLut(command.shadow_lut);
+    if (strict && uses_shadow && !has_lut) return false;
     if (has_lut) {
         const ClipRect shape{command.x, command.y, command.x + int32_t(image->Width()),
                              command.y + int32_t(image->Height())};
         const ClipRect area{std::max({command.clip.left, shape.left, 0}), std::max({command.clip.top, shape.top, 0}),
                             std::min({command.clip.right, shape.right, int32_t(width_)}),
                             std::min({command.clip.bottom, shape.bottom, int32_t(height_)})};
-        if (area.Empty()) return;
+        if (area.Empty()) return true;
         SnapshotDestination(area);
     }
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -237,6 +238,7 @@ void GlesMapRenderer::DrawShape(const MapDrawCommand& command, const MapDrawList
     SetCommandUniforms(command, has_lut);
     DrawQuad(float(command.x), float(command.y), float(command.x) + float(image->Width()),
              float(command.y) + float(image->Height()), command.mirror);
+    return true;
 }
 
 void GlesMapRenderer::DrawFill(const MapDrawCommand& command) {
@@ -305,7 +307,7 @@ void GlesMapRenderer::UploadResources(const MapDrawList& list) {
     }
 }
 
-bool GlesMapRenderer::Render(const MapDrawList& list) {
+bool GlesMapRenderer::Render(const MapDrawList& list, bool strict) {
     if (!program_ || !list.Sealed()) return false;
     const GlStateGuard guard;
     if (!EnsureTarget(list.Width(), list.Height())) return false;
@@ -332,11 +334,14 @@ bool GlesMapRenderer::Render(const MapDrawList& list) {
     RegionId bound_region = 0;
     for (const MapDrawCommand& command : list.Commands()) {
         if (command.clip.Empty()) continue;
-        if (command.region && !list.FindRegion(command.region)) continue;
+        if (command.region && !list.FindRegion(command.region)) {
+            if (strict) return false;
+            continue;
+        }
         if (command.region != bound_region) { BindRegion(command.region); bound_region = command.region; }
         Scissor(command.clip, width_, height_);
         if (command.kind == DrawKind::Fill) DrawFill(command);
-        else DrawShape(command, list);
+        else if (!DrawShape(command, list, strict) && strict) return false;
     }
     glDisable(GL_SCISSOR_TEST);
     cache_.Collect();
@@ -382,7 +387,7 @@ bool GlesMapRenderer::BindLut(LutId) { return false; }
 void GlesMapRenderer::BindRegion(RegionId) {}
 void GlesMapRenderer::UploadResources(const MapDrawList&) {}
 uint32_t GlesMapRenderer::NewTexture(uint32_t, int32_t, int32_t, const void*) { return 0; }
-bool GlesMapRenderer::Render(const MapDrawList&) { return false; }
+bool GlesMapRenderer::Render(const MapDrawList&, bool) { return false; }
 bool GlesMapRenderer::ReadIndices(std::span<uint8_t>) const { return false; }
 void GlesMapRenderer::Teardown() {}
 #endif
