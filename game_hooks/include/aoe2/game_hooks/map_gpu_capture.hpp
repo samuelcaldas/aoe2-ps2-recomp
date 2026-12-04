@@ -35,7 +35,13 @@ struct Counters {
     uint64_t decode_failures = 0, unsupported_commands = 0, foreign_surface = 0;
     uint64_t skipped_draws = 0, skip_fallback_passes = 0, skip_yielded_passes = 0;
     uint64_t image_cache_hits = 0, image_cache_misses = 0, regions_built = 0, regions_reused = 0;
+    uint64_t dropped_incomplete = 0, images_evicted = 0, regions_evicted = 0;
+    // Coverage of the newest sealed generation: bounding box of the union of its draw clips and
+    // the surface rows any clip touches (partial guest passes show up as a small box or few rows).
+    uint64_t cover_left = 0, cover_top = 0, cover_right = 0, cover_bottom = 0;
+    uint64_t cover_rows = 0, surface_width = 0, surface_rows = 0;
 };
+/// Thread-safe snapshot (the live counters are relaxed atomics written by the guest thread).
 Counters ReadCounters();
 
 }  // namespace aoe2::game_hooks::map_gpu

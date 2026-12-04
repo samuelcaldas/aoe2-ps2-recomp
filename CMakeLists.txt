@@ -188,6 +188,10 @@ add_executable(aoe2_skip_pass_policy_tests tests/cpp/skip_pass_policy_tests.cpp)
 target_include_directories(aoe2_skip_pass_policy_tests PRIVATE game_hooks/include)
 add_test(NAME skip_pass_policy COMMAND aoe2_skip_pass_policy_tests)
 
+add_executable(aoe2_map_gpu_bookkeeping_tests tests/cpp/map_gpu_bookkeeping_tests.cpp)
+target_include_directories(aoe2_map_gpu_bookkeeping_tests PRIVATE game_hooks/include)
+add_test(NAME map_gpu_bookkeeping COMMAND aoe2_map_gpu_bookkeeping_tests)
+
 add_executable(aoe2_map_palette_normalizer_tests tests/cpp/map_palette_normalizer_tests.cpp)
 target_include_directories(aoe2_map_palette_normalizer_tests PRIVATE game_hooks/include)
 add_test(NAME map_palette_normalizer COMMAND aoe2_map_palette_normalizer_tests)

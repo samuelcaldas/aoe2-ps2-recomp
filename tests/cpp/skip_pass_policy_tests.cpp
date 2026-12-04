@@ -38,6 +38,11 @@ int main() {
     Check(!policy.NotePassYielded(), "yield in a non-skipping pass is harmless");
     policy.BeginPass(true);
     Check(policy.ShouldSkipDraw(true), "new pass skips again after a yielded one");
+    policy.BeginPass(true, false);
+    Check(!policy.Skipping(), "an unclean previous capture blocks skipping");
+    Check(!policy.ShouldSkipDraw(true), "unclean previous pass: captured draw runs the original");
+    policy.BeginPass(true, true);
+    Check(policy.Skipping(), "clean previous capture allows skipping");
     std::cout << "skip_pass_policy tests passed\n";
     return 0;
 }

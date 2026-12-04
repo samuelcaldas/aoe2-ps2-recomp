@@ -9,8 +9,10 @@ namespace aoe2::game_hooks::map_gpu {
 class SkipPassPolicy {
 public:
     /// Guest thread, at map pass entry. `allowed` = setting on and GPU frames presented recently.
-    void BeginPass(bool allowed) noexcept {
-        skipping_ = allowed;
+    /// `previous_clean` = the pass before sealed with no new foreign surface, decode failure or
+    /// stray 0x17DDE0 call; skipping starts only after a clean capture.
+    void BeginPass(bool allowed, bool previous_clean = true) noexcept {
+        skipping_ = allowed && previous_clean;
         invalid_ = false;
         yielded_ = false;
         skipped_any_ = false;
