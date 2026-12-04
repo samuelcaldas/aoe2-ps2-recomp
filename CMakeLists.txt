@@ -180,6 +180,10 @@ add_executable(aoe2_input_tests
 target_link_libraries(aoe2_input_tests PRIVATE aoe2_interfaces)
 add_test(NAME input_tests COMMAND aoe2_input_tests)
 
+add_executable(aoe2_presented_signal_tests tests/cpp/presented_signal_tests.cpp)
+target_include_directories(aoe2_presented_signal_tests PRIVATE game_hooks/include)
+add_test(NAME presented_signal COMMAND aoe2_presented_signal_tests)
+
 add_executable(aoe2_guest_memory_tests tests/cpp/guest_memory_tests.cpp)
 target_link_libraries(aoe2_guest_memory_tests PRIVATE aoe2_interfaces)
 add_test(NAME guest_memory COMMAND aoe2_guest_memory_tests)

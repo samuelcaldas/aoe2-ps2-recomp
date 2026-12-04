@@ -13,7 +13,9 @@
 #include <aoe2/renderer/slp_frame_decoder.hpp>
 
 #include <algorithm>
+#include <aoe2/game_hooks/presented_signal.hpp>
 #include <atomic>
+#include <chrono>
 #include <array>
 #include <cstring>
 #include <iostream>
@@ -67,9 +69,9 @@ struct RegionCache {
 };
 
 std::mutex g_mutex;
-constexpr uint64_t kRecentFrames = 3;
+constexpr int64_t kRecentWindowNs = 100'000'000;  // 100 ms
 std::atomic<uint64_t> g_guest_passes{0};
-std::atomic<uint64_t> g_presented_at_pass{0};  // pass index + 1 of the last GPU frame; 0 = never
+PresentedSignal g_presented{kRecentWindowNs};
 Counters g_counters;
 bool g_enabled = false;
 PS2Runtime::RecompiledFunction g_previous_pass = nullptr, g_previous_span = nullptr, g_previous_hline = nullptr;
@@ -294,16 +296,15 @@ bool Enabled() noexcept { return g_enabled; }
 
 uint64_t GuestPassCount() noexcept { return g_guest_passes.load(std::memory_order_relaxed); }
 
-void NoteGpuFramePresented() noexcept {
-    g_presented_at_pass.store(g_guest_passes.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+static int64_t NowNs() noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-bool GpuFramePresentedRecently() noexcept {
-    const uint64_t marked = g_presented_at_pass.load(std::memory_order_relaxed);
-    if (!marked) return false;
-    const uint64_t passes = g_guest_passes.load(std::memory_order_relaxed);
-    return passes + 1 >= marked && passes + 1 - marked <= kRecentFrames;
-}
+void NoteGpuFramePresented() noexcept { g_presented.Mark(NowNs()); }
+
+void NoteGpuFrameMissed() noexcept { g_presented.Clear(); }
+
+bool GpuFramePresentedRecently() noexcept { return g_presented.Recent(NowNs()); }
 
 std::shared_ptr<const MapDrawList> TakeLatestGeneration() {
     std::lock_guard lock(g_mutex);

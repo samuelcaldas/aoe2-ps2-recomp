@@ -45,10 +45,8 @@ renderer::MapPalette ToPalette(const map_view::Snapshot& map) {
     return palette;
 }
 
-}  // namespace
-
-std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snapshot& map,
-                                                            renderer::RgbaFrameView ui) {
+std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& map,
+                                                     renderer::RgbaFrameView ui) {
     GpuState& state = State();
     if (!Enabled() || !EnsureInitialized(state)) return std::nullopt;
     if (const auto generation = TakeLatestGeneration()) {
@@ -81,8 +79,17 @@ std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snap
     input.hud_rgba = state.hud;
     input.hud_rows = rows;
     if (!state.composer.Compose(input)) { LogOnce("compose failed, CPU path used"); return std::nullopt; }
-    NoteGpuFramePresented();
     return PS2OwnedPresentationFrame{nullptr, width, height, width * 4, state.composer.OutputTexture()};
+}
+
+}  // namespace
+
+std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snapshot& map,
+                                                            renderer::RgbaFrameView ui) {
+    auto frame = ComposeImpl(map, ui);
+    if (frame) NoteGpuFramePresented();
+    else NoteGpuFrameMissed();  // any failed compose drops the "presented recently" signal
+    return frame;
 }
 
 }  // namespace aoe2::game_hooks::map_gpu

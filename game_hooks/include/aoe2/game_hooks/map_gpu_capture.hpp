@@ -16,14 +16,19 @@ bool Enabled() noexcept;
 /// Newest sealed generation not yet taken, or null. Thread-safe.
 std::shared_ptr<const renderer::MapDrawList> TakeLatestGeneration();
 
-/// True when ComposeNativeFrame succeeded within the last 3 guest map passes. Lock-free; any thread.
+/// True when ComposeNativeFrame succeeded within the last 100 ms of wall-clock time and no
+/// compose has failed since. Expires on its own when presentation continues without map passes.
+/// Lock-free; any thread.
 bool GpuFramePresentedRecently() noexcept;
 
-/// Guest map passes started so far (the "frame" clock for GpuFramePresentedRecently). Lock-free.
+/// Guest map passes started so far. Lock-free.
 uint64_t GuestPassCount() noexcept;
 
-/// Presentation thread: records that a GPU frame was just composed for the current pass.
+/// Presentation thread: a GPU frame was just composed.
 void NoteGpuFramePresented() noexcept;
+
+/// Presentation thread: a compose failed or the GPU path was not used; drops the signal.
+void NoteGpuFrameMissed() noexcept;
 
 struct Counters {
     uint64_t passes = 0, sealed = 0, dropped = 0, draws = 0, fills = 0;
