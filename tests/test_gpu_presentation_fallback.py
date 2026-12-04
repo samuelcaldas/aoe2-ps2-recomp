@@ -149,8 +149,16 @@ int main(int, char** arguments) {
     InstallNativeGpu(runtime);
     std::cout.rdbuf(previous);
     const std::string check(arguments[1]);
-    if (check == "trace-off" || check == "shape-trace") InstallShapeTrace(runtime);
+    if (check == "trace-off" || check == "shape-trace" || check == "legacy-shape-trace")
+        InstallShapeTrace(runtime);
     if (check == "trace-off") return runtime.lookups || runtime.replacements || runtime.presentation_callback;
+    if (check == "legacy-shape-trace") {
+        if (runtime.replacements != 4 || runtime.presentation_callback) return 1;
+        R5900Context ctx{};
+        ctx.pc = 0x25e640;
+        runtime.observers.at(ctx.pc)(runtime.memory().getRDRAM(), &ctx, &runtime);
+        return runtime.forwards != 1;
+    }
     if (check == "shape-trace") {
         auto* ram = runtime.memory().getRDRAM();
         R5900Context ctx{};
@@ -257,7 +265,7 @@ class TestGpuPresentationFallback(unittest.TestCase):
                      "AOE2_SHAPE_TRACE_PIXELS"):
             env.pop(name, None)
         if legacy:
-            env.update(AOE2_SHAPE_TRACE="1", AOE2_SHAPE_TRACE_EXTRA="0x25eb10,0x123450")
+            env.update(AOE2_SHAPE_TRACE="1", AOE2_SHAPE_TRACE_EXTRA="0x25eb10,0x123450,0x25e640")
         if trace is not None:
             env["AOE2_UI_COVERAGE_TRACE"] = trace
         result = subprocess.run([str(self.executable), check], cwd=self.staging, env=env,
@@ -289,6 +297,11 @@ class TestGpuPresentationFallback(unittest.TestCase):
             self.assertIn('identity="fixture.slp#123"', events[seq - 1])
         self.assertIn("seq=5 submit=0 event=present", events[-1])
         self.assertIn("[shape-trace] draws=6", log)
+
+    def test_legacy_shape_trace_skips_duplicate_entries_with_coverage_off(self):
+        log = self.check_fallback("legacy-shape-trace", legacy=True)
+        self.assertIn("[shape-trace] wrapped loader and 3 draw entry point(s)", log)
+        self.assertNotIn("[ui-coverage]", log)
 
     def test_unmapped_assets_do_not_cover_functional_guest_hud(self):
         self.check_fallback("overlay")

@@ -274,7 +274,7 @@ std::vector<uint32_t> DrawEntries() {
     for (char* cursor = const_cast<char*>(extra); cursor != nullptr && *cursor != '\0';) {
         char* end = nullptr;
         const auto address = static_cast<uint32_t>(std::strtoul(cursor, &end, 0));
-        if (!coverage::Enabled() || std::find(entries.begin(), entries.end(), address) == entries.end())
+        if (std::find(entries.begin(), entries.end(), address) == entries.end())
             entries.push_back(address);
         cursor = (end != nullptr && *end == ',') ? end + 1 : nullptr;
     }
