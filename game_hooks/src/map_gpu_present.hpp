@@ -16,10 +16,4 @@ namespace aoe2::game_hooks::map_gpu {
 std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snapshot& map,
                                                             std::optional<renderer::RgbaFrameView> ui);
 
-/// GL thread only. Retires the target and queued draws from the previous map.
-void RetireStrictMapTarget();
-
-/// GL thread only. Clears a GPU output texture for an unsupported strict frame.
-PS2OwnedPresentationFrame ClearStrictFrame();
-
 }  // namespace aoe2::game_hooks::map_gpu

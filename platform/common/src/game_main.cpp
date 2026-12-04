@@ -12,6 +12,7 @@ extern "C" void switch_early_terminate(void) noexcept;
 #include <aoe2/game_hooks/map_view_session.hpp>
 #endif
 #include "ps2_runtime.h"
+#include "../../game_hooks/src/map_gpu_strict.hpp"
 #if defined(__SWITCH__)
 #include <switch.h>
 #include <aoe2/platform/switch/switch_platform.hpp>
@@ -39,6 +40,14 @@ void use_disc_image(const std::filesystem::path& image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
 #endif
+    using aoe2::game_hooks::map_gpu::strict_failure;
+    using aoe2::game_hooks::map_gpu::strict_requested;
+    if (strict_requested()) {
+        // Strict presentation needs both UI producers before the window can open.
+        constexpr auto reason = "GPU menus unavailable; GPU HUD unavailable";
+        strict_failure(reason);
+        throw std::runtime_error(reason);
+    }
     PS2Runtime runtime;
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);

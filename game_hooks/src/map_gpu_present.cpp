@@ -10,7 +10,6 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
-#include <stdexcept>
 #include <vector>
 
 #include "runtime/runtime_settings.h"
@@ -179,22 +178,6 @@ std::optional<PS2OwnedPresentationFrame> ComposeNativeFrame(const map_view::Snap
     if (frame) NoteGpuFramePresented();
     else NoteGpuFrameMissed();  // any failed compose drops the "presented recently" signal
     return frame;
-}
-
-void RetireStrictMapTarget() {
-    NoteGpuFrameMissed();
-    GpuState& state = State();
-    state.generation = GuestPassCount();
-    DiscardTarget(state);
-}
-
-PS2OwnedPresentationFrame ClearStrictFrame() {
-    auto& composer = State().composer;
-    if (!composer.Initialize() || !composer.Clear(640, 448)) {
-        strict_failure("cannot clear the GPU presentation target");
-        throw std::runtime_error("strict GPU presentation unavailable");
-    }
-    return {nullptr, 640, 448, 0, composer.OutputTexture()};
 }
 
 }  // namespace aoe2::game_hooks::map_gpu
