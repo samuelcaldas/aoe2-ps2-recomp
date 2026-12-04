@@ -11,6 +11,11 @@ namespace aoe2::renderer {
 
 GlesUiRenderer::~GlesUiRenderer() { teardown(); }
 
+void GlesUiRenderer::context_destroyed() {
+    resources_ = {};
+    pipeline_ = {};
+}
+
 #if defined(__SWITCH__) || defined(AOE2_HAS_GLES)
 namespace {
 

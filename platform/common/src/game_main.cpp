@@ -76,6 +76,14 @@ void require_supported_presentation() {
 #endif
     // ELF loading makes runtime.ini settings available.
     require_supported_presentation();
+    if (RuntimeSettings::Get("AOE2_GPU_UI") == "1") {
+#if !defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) || !defined(AOE2_HAS_GLES)
+        throw std::runtime_error("AOE2_GPU_UI requires the experimental native GLES build");
+#elif !defined(__SWITCH__)
+        if (RuntimeSettings::Get("AOE2_MAP_GPU") != "1")
+            throw std::runtime_error("AOE2_GPU_UI requires AOE2_MAP_GPU=1 to activate the desktop native presenter");
+#endif
+    }
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
     aoe2::game_hooks::MapViewSession map_view_session(runtime);
 #endif

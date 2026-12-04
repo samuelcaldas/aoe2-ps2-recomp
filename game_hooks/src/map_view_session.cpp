@@ -6,15 +6,99 @@
 #include "map_gpu_strict.hpp"
 #include <stdexcept>
 #include <iostream>
+#if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
+#include "ui_gpu_capture.hpp"
+#include <aoe2/renderer/gles_ui_renderer.hpp>
+#include <EGL/egl.h>
+#endif
 
 namespace aoe2::game_hooks {
 
+#if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
+namespace {
+
+class UiPresentation {
+public:
+    ~UiPresentation() {
+        // run() destroys the window context before the session is closed.
+        if (eglGetCurrentContext() != context_) {
+            renderer_.context_destroyed();
+            blank_.context_destroyed();
+        }
+    }
+
+    bool Initialize() {
+        context_ = eglGetCurrentContext();
+        if (context_ == EGL_NO_CONTEXT) return false;
+        renderer::UiDrawList list;
+        list.RegisterSurface(1, {640, 448, renderer::UiFormat::RenderTarget, {}});
+        return blank_.initialize() && blank_.render(list);
+    }
+
+    std::optional<PS2OwnedPresentationFrame> Present(PS2Runtime& runtime) {
+        if (context_ == EGL_NO_CONTEXT && !Initialize()) {
+            map_gpu::strict_failure("GPU UI presentation context or blank target unavailable");
+            runtime.requestStop();
+            return std::nullopt;
+        }
+
+        const auto frame = ui_gpu::LatestFrame();
+        if (frame && generation_ != frame->generation) {
+            generation_ = frame->generation;
+            current_ = Render(frame->draws);
+            if (!current_ && !reported_rejection_) {
+                std::clog << "[ui-gpu] captured UI generation rejected by presenter\n";
+                reported_rejection_ = true;
+            }
+        }
+        if (!map_view::IsMapActive(runtime) && current_) return current_;
+        return PS2OwnedPresentationFrame{nullptr, 640, 448, 640 * 4, blank_.target_texture(1)};
+    }
+
+private:
+    std::optional<PS2OwnedPresentationFrame> Render(const renderer::UiDrawList& list) {
+        // Selection is only defined for lists with a single possible output surface.
+        const renderer::UiSurface* target = nullptr;
+        renderer::UiKey target_key = 0;
+        for (const auto& [key, surface] : list.Surfaces()) {
+            if (surface.format != renderer::UiFormat::RenderTarget) continue;
+            if (target || surface.width > 1920 || surface.height > 1080) return std::nullopt;
+            target = &surface;
+            target_key = key;
+        }
+        if (!target || !renderer_.initialize() || !renderer_.render(list)) return std::nullopt;
+        return PS2OwnedPresentationFrame{nullptr, target->width, target->height,
+                                         target->width * 4, renderer_.target_texture(target_key)};
+    }
+
+    EGLContext context_ = EGL_NO_CONTEXT;
+    renderer::GlesUiRenderer renderer_, blank_;
+    uint64_t generation_ = 0;
+    std::optional<PS2OwnedPresentationFrame> current_;
+    bool reported_rejection_ = false;
+};
+
+}  // namespace
+#endif
+
 MapViewSession::MapViewSession(PS2Runtime& runtime) {
+#if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
+    std::shared_ptr<UiPresentation> ui;
+    if (ui_gpu::Enabled()) {
+        ui = std::make_shared<UiPresentation>();
+#if !defined(__SWITCH__)
+        // Desktop creates the context before run(). Switch creates it inside run().
+        if (!ui->Initialize()) throw std::runtime_error("Unable to initialize GPU UI presentation");
+#endif
+    }
+#endif
     map_view::Install(runtime);
     runtime_ = &runtime;
 #if defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) && defined(AOE2_HAS_GLES)
-    std::clog << "[native-presentation] map-only: menus and HUD are not implemented\n";
-    runtime.setNativeFrameProvider([&runtime]() -> std::optional<PS2OwnedPresentationFrame> {
+    if (!ui) std::clog << "[native-presentation] map-only: menus and HUD are not implemented\n";
+    runtime.setNativeFrameProvider([&runtime, ui = std::move(ui)]() -> std::optional<PS2OwnedPresentationFrame> {
+        if (ui) return ui->Present(runtime);
+
         auto map_snap = map_view::CaptureNative(runtime);
         if (!map_snap) {
             map_snap = map_view::Capture(runtime);

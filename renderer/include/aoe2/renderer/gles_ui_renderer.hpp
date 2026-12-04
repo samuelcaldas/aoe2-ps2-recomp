@@ -22,6 +22,8 @@ public:
     // Diagnostic readback in list row order.
     bool read_rgba(UiKey key, std::span<UiColor> out) const;
     void teardown();
+    // Drop object names after the owning GL context has been destroyed.
+    void context_destroyed();
 
 private:
     struct Surface {
