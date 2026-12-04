@@ -515,7 +515,7 @@ if(NOT NINTENDO_SWITCH AND NOT ANDROID)
     add_test(NAME ui_draw_list COMMAND aoe2_ui_draw_list_tests)
 endif()
 
-if(NOT NINTENDO_SWITCH AND NOT ANDROID AND EGL_FOUND AND GLESv2_FOUND)
+if(NOT NINTENDO_SWITCH AND NOT ANDROID)
     add_executable(aoe2_gles_ui_renderer_tests
         tests/cpp/gles_ui_renderer_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
     target_link_libraries(aoe2_gles_ui_renderer_tests PRIVATE aoe2_interfaces)
