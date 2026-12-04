@@ -56,7 +56,10 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
                              reg(5), reg(8), reg(6) & 0xffff, reg(9) & 0xffff, reg(10) & 0xffff,
                              extent.width, coverage::Field(extent.height, "%u").c_str());
         } else if constexpr (Entry == UiEntry::Palette) {
-            coverage::Record(event, ctx, "slot_arg=%08x logical_rgba=%08x", reg(4), reg(5));
+            const auto slot = coverage::Read<uint16_t>(ram, reg(4), 2);
+            coverage::Record(event, ctx, "palette_object=%08x logical_rgba=%08x slot=%s",
+                             reg(4), reg(5), coverage::Field(slot ? std::optional<unsigned>{unsigned(*slot) >> 4u}
+                                                                 : std::nullopt, "%u").c_str());
         } else if constexpr (Entry == UiEntry::Viewport || Entry == UiEntry::MemoryBlit) {
             const auto target = reg(4);
             const auto source = reg(6);

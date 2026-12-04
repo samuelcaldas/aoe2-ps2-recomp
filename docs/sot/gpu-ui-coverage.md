@@ -5,7 +5,7 @@ Enable the trace with `AOE2_UI_COVERAGE_TRACE=1`. It is off by default and is av
 | Events | Observed producer and fields |
 | --- | --- |
 | `viewport`, `memory-blit` | KCET viewport (`0x21A960`) and guest memory blit (`0x21B130`). Source and target view IDs and backing bases, source format, pitch and palette object, flags and rectangle pointers. The memory blit also reports the color-key descriptor and key or fill value. |
-| `upload`, `palette-pack` | KCET pixel transfer (`0x21DF50`) records source, GS base pointer, format, extent and offset. Palette packing (`0x21B560`) records the input pointer and slot argument before swizzle. |
+| `upload`, `palette-pack` | KCET pixel transfer (`0x21DF50`) records source, GS base pointer, format, extent and offset. Palette packing (`0x21B560`) records the input pointer, palette object, and slot before swizzle. Earlier logs label the palette object pointer `slot_arg`. |
 | `indexed-quad`, `quad`, `fill`, `target-state` | Packet builders at `0x21C990`, `0x21CFB0`, `0x21D2C0` and `0x21E370`, respectively. The indexed-quad record decodes texture and CLUT base pointers and the texture format. Other builders record the raw arguments for correlation. The indexed-quad builder also accepts direct-color textures. |
 | `font-transfer` | Candidate guest font-transfer entry at `0x224B90`. The caller and subsequent upload can be correlated by sequence. |
 | `shape-load`, `shape-draw` | Shape loader and both known guest shape draw entry points. Draw records identify the source object and its data pointer, destination area and observed backing-buffer field, coordinates, SLP frame and flags. The loader correlates object identity with asset name and resource ID. |
