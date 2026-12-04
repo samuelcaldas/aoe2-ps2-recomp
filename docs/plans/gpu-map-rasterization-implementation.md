@@ -88,6 +88,12 @@
 - `ctx->pc=ra` skip, plus the fallback logic.
 - Run the shadow diff with the skip on, then check for stale-surface artifacts and measure fps (at least 25).
 - Final stage; all prior stages stay behind flags.
+- Implemented (`AOE2_MAP_GPU_SKIP_CPU=1`, requires `AOE2_MAP_GPU=1`; default OFF, with it off the original 0x17E350 always runs).
+  - Skipped: only 0x17E350 calls made inside a mode-0xA pass (0x31B6C0 entry, `a1 == 0xA`) whose draw was captured (arena surface, decoded OK). The wrapper sets `ctx->pc = ra`. 0x17E350 saves/restores `$s0-$s2`, `$ra` and `$sp` itself and its `$v0` is a scratch leftover, so returning straight to `ra` leaves the caller's registers intact. UI calls (0x25E640, 0x25EB10) are outside a map pass and always run.
+  - Per-pass decision (`SkipPassPolicy`): fixed at pass entry from the setting and `GpuFramePresentedRecently()`. The first passes, before any GPU frame was presented, run the CPU path normally. A draw that cannot be captured (foreign surface, decode failure, no layout) runs the original and invalidates the pass: its generation is dropped, never sealed, and `skip_fallback_passes` counts it.
+  - Why safe: the readers of D_004E3074/78/30C0 and the scratch globals the loop writes are all inside the 0x155E60-0x181E38 cluster (see section 1, Consistency), so skipping the loop leaves nothing outside that depends on its side effects. The guest arena surface goes stale by design.
+  - Counters in the periodic log: `skipped_draws`, `skip_fallback_passes`.
+  - Open: the base content of the arena surface is not produced on the GPU side; only captured draws are composed.
 
 ## 3. Verify before coding, per stage
 

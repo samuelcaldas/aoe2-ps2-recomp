@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <aoe2/game_hooks/presented_signal.hpp>
+#include <aoe2/game_hooks/skip_pass_policy.hpp>
 #include <atomic>
 #include <chrono>
 #include <array>
@@ -73,7 +74,8 @@ constexpr int64_t kRecentWindowNs = 100'000'000;  // 100 ms
 std::atomic<uint64_t> g_guest_passes{0};
 PresentedSignal g_presented{kRecentWindowNs};
 Counters g_counters;
-bool g_enabled = false;
+bool g_enabled = false, g_skip_cpu = false;
+SkipPassPolicy g_skip_policy;
 PS2Runtime::RecompiledFunction g_previous_pass = nullptr, g_previous_span = nullptr, g_previous_hline = nullptr;
 
 // Guest-thread state (only touched on the guest thread, inside the pass wrapper).
@@ -189,14 +191,15 @@ CachedImage* DecodeCached(const uint8_t* ram, const R5900Context* ctx) {
     return &(g_images[key] = std::move(entry));
 }
 
-void Record(const uint8_t* ram, const R5900Context* ctx) {
+// True when the draw was decoded and appended to the pass's list.
+bool Record(const uint8_t* ram, const R5900Context* ctx) {
     const auto surface = ReadSurface(ram);
-    if (!surface) return;
+    if (!surface) return false;
     if (!g_list) {
         g_surface = *surface;
         g_list = std::make_unique<MapDrawList>(g_counters.passes, surface->pitch, surface->height);
     }
-    if (!(*surface == g_surface)) { ++g_counters.foreign_surface; return; }
+    if (!(*surface == g_surface)) { ++g_counters.foreign_surface; return false; }
     CachedImage* image = DecodeCached(ram, ctx);
     const uint32_t flags = getRegU32(ctx, 11);
     MapDrawCommand command;
@@ -219,16 +222,26 @@ void Record(const uint8_t* ram, const R5900Context* ctx) {
     if (!g_list->FindImage(image->id)) g_list->AddImage(image->id, image->image);
     g_list->Append(command);
     ++g_counters.draws;
+    return true;
 }
 
+// In a skipping pass a captured draw does not run the original: it only reads and writes
+// guest memory inside the 0x17E350 cluster and restores s0-s2/ra/sp itself, so returning
+// straight to ra is safe. An uncaptured draw runs the original and invalidates the pass.
 void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
+    bool captured = false;
     if (g_recording) {
         try {
-            Record(ram, ctx);
+            captured = Record(ram, ctx);
         } catch (const std::exception& error) {
             ++g_counters.decode_failures;
             if (g_counters.decode_failures <= 5) std::clog << "[map-gpu] capture failed: " << error.what() << '\n';
         }
+    }
+    if (g_recording && g_skip_policy.ShouldSkipDraw(captured)) {
+        ++g_counters.skipped_draws;
+        ctx->pc = getRegU32(ctx, 31);
+        return;
     }
     g_previous_span(ram, ctx, runtime);
 }
@@ -259,6 +272,7 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
         g_list.reset();
         g_pass_regions.clear();
         g_pass_lut = 0;
+        g_skip_policy.BeginPass(g_skip_cpu && GpuFramePresentedRecently());
         g_guest_passes.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard lock(g_mutex);
         ++g_counters.passes;
@@ -266,13 +280,19 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     g_previous_pass(ram, ctx, runtime);
     if (!map_mode) return;
     g_recording = false;
-    if (ctx->pc == return_address) Seal(*runtime);  // a yielded pass is never sealed
+    const bool drop_skip_fallback = g_skip_policy.MustDropGeneration();
+    if (drop_skip_fallback) {
+        ++g_counters.skip_fallback_passes;
+        g_list.reset();  // a skipping pass that ran any draw unskipped is never sealed
+    }
+    if (ctx->pc == return_address && !drop_skip_fallback) Seal(*runtime);  // a yielded pass is never sealed
     else g_list.reset();
     if (g_counters.passes % kReportEvery == 0) {
         const Counters c = ReadCounters();
         std::clog << "[map-gpu] passes=" << c.passes << " sealed=" << c.sealed << " dropped=" << c.dropped
                   << " draws=" << c.draws << " stray_hline=" << c.fills << " decode_fail=" << c.decode_failures << " unsupported=" << c.unsupported_commands
                   << " foreign=" << c.foreign_surface << " img_hit=" << c.image_cache_hits << " img_miss=" << c.image_cache_misses
+                  << " skipped_draws=" << c.skipped_draws << " skip_fallback_passes=" << c.skip_fallback_passes
                   << " rgn_built=" << c.regions_built << " rgn_reused=" << c.regions_reused << '\n';
     }
 }
@@ -287,6 +307,9 @@ void Install(PS2Runtime& runtime) {
         !runtime.replaceFunction(kSpanLoop, SpanLoop) || !runtime.replaceFunction(kHline, HorizontalLine))
         throw std::runtime_error("map gpu: cannot wrap 0x31B6C0/0x17E350");
     g_enabled = true;
+    const auto skip = RuntimeSettings::Get("AOE2_MAP_GPU_SKIP_CPU");
+    g_skip_cpu = skip && *skip == "1";
+    if (g_skip_cpu) std::clog << "[map-gpu] CPU span-loop skip enabled\n";
     std::clog << "[map-gpu] capture installed on 0x31B6C0 and 0x17E350\n";
 }
 
