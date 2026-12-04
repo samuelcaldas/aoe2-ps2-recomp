@@ -55,6 +55,16 @@ The standard Release run in `build/task-3-gameplay-run/` reached the main menu, 
 
 CLUT uploads in this run are the format-`0x00`, 16×16 transfers to GS base `0x1F00` from the palette packer. Both early boot memory blits have a null source and the fill flag `0x400`. The observed intervals contain zero copy calls at this seam. Packet counts describe submissions and intermediate work. They do not isolate which calls contributed individual pixels.
 
+The ordered trace gives these producer correlations for the same intervals.
+
+| Checkpoint | Texture and CLUT references | Identified guest shapes |
+| --- | --- | --- |
+| Select Player | 204 format-`0x13` quads reference texture `0x1E00` and CLUT `0x1F40`. Another 204 calls to the same builder use direct-color format `0x02`. | No shape calls in this interval. |
+| On-screen keyboard | 474 format-`0x14` quads reference texture `0x2D80` and CLUT `0x1F78`. One format-`0x14` upload (512×256) targets that texture during the interval. Another 78 format-`0x13` quads reference texture `0x28C0` and CLUT `0x1F08`. That texture receives 74 uploads at 352×256 and four at 640×448. | Four draws of `dlg_tim.shp` (resource 56100). |
+| Main menu | 116 format-`0x13` quads reference texture `0x28C0` and CLUT `0x1F0C`. The same texture receives 136 format-`0x13` uploads at 640×448 during the transition. | 56 draws of `main1.shp` (56281) and 12 of `main2.slp` (56282). The other 14 shape calls include player and dialog assets. |
+| Single Player | 67 format-`0x13` quads reference texture `0x28C0` and CLUT `0x1F0C`, with 67 uploads targeting that texture, 60 at 640×448. | 32 draws of `main1.shp` and seven of `main2.slp`. |
+| Random Map setup | 434 format-`0x13` quads reference texture `0x28C0` and CLUT `0x1F08`. Another 62 use that same texture with CLUT `0x1F0C`. The texture receives 466 format-`0x13` uploads at 640×448 in the interval. | 234 draws of `scr3_1.shp` (56013) and 18 of `d_icon.shp.shp` (56015), plus 40 other shape calls. |
+
 The later checkpoints labeled settings, map, pause and resume in that run still showed Random Map setup. No gameplay, minimap, HUD or pause coverage is attributed to those intervals.
 
 ## Remaining coverage
