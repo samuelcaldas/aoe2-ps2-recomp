@@ -33,7 +33,7 @@ void NoteGpuFrameMissed() noexcept;
 struct Counters {
     uint64_t passes = 0, sealed = 0, dropped = 0, draws = 0, fills = 0;
     uint64_t decode_failures = 0, unsupported_commands = 0, foreign_surface = 0;
-    uint64_t skipped_draws = 0, skip_fallback_passes = 0;
+    uint64_t skipped_draws = 0, skip_fallback_passes = 0, skip_yielded_passes = 0;
     uint64_t image_cache_hits = 0, image_cache_misses = 0, regions_built = 0, regions_reused = 0;
 };
 Counters ReadCounters();

@@ -12,14 +12,26 @@ public:
     void BeginPass(bool allowed) noexcept {
         skipping_ = allowed;
         invalid_ = false;
+        yielded_ = false;
+        skipped_any_ = false;
     }
 
     /// Guest thread, per span-loop call inside the pass. True: skip the original.
     bool ShouldSkipDraw(bool captured) noexcept {
-        if (!skipping_) return false;
-        if (captured) return true;
+        if (!skipping_ || yielded_) return false;  // after a yield the rest of the pass runs the original
+        if (captured) {
+            skipped_any_ = true;
+            return true;
+        }
         invalid_ = true;
         return false;
+    }
+
+    /// Guest thread: the pass yielded to the scheduler before returning. Returns true when
+    /// draws were already skipped, i.e. the guest surface of this pass is incomplete.
+    bool NotePassYielded() noexcept {
+        yielded_ = true;
+        return skipping_ && skipped_any_;
     }
 
     /// True when a skipping pass had a draw it could not capture (generation must be dropped).
@@ -29,7 +41,7 @@ public:
 
 private:
     bool skipping_ = false;
-    bool invalid_ = false;
+    bool invalid_ = false, yielded_ = false, skipped_any_ = false;
 };
 
 }  // namespace aoe2::game_hooks::map_gpu

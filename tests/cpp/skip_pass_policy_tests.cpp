@@ -28,6 +28,16 @@ int main() {
     Check(!policy.MustDropGeneration(), "new pass clears the invalid flag");
     policy.BeginPass(false);
     Check(!policy.Skipping(), "new pass can stop skipping");
+    policy.BeginPass(true);
+    Check(policy.ShouldSkipDraw(true), "yield case: first draw skipped");
+    Check(policy.NotePassYielded(), "yield after a skipped draw leaves an incomplete surface");
+    Check(!policy.ShouldSkipDraw(true), "no draw is skipped after the pass yielded");
+    policy.BeginPass(true);
+    Check(!policy.NotePassYielded(), "yield before any skipped draw is harmless");
+    policy.BeginPass(false);
+    Check(!policy.NotePassYielded(), "yield in a non-skipping pass is harmless");
+    policy.BeginPass(true);
+    Check(policy.ShouldSkipDraw(true), "new pass skips again after a yielded one");
     std::cout << "skip_pass_policy tests passed\n";
     return 0;
 }

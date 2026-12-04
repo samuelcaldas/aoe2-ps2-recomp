@@ -230,7 +230,10 @@ bool Record(const uint8_t* ram, const R5900Context* ctx) {
 // straight to ra is safe. An uncaptured draw runs the original and invalidates the pass.
 void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     bool captured = false;
-    if (g_recording) {
+    // A resumed (yielded) call re-enters at a mid-function pc with the original's registers:
+    // it is not a fresh draw, so never capture or skip it.
+    const bool fresh_call = ctx->pc == kSpanLoop;
+    if (g_recording && fresh_call) {
         try {
             captured = Record(ram, ctx);
         } catch (const std::exception& error) {
@@ -238,7 +241,7 @@ void SpanLoop(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
             if (g_counters.decode_failures <= 5) std::clog << "[map-gpu] capture failed: " << error.what() << '\n';
         }
     }
-    if (g_recording && g_skip_policy.ShouldSkipDraw(captured)) {
+    if (g_recording && fresh_call && g_skip_policy.ShouldSkipDraw(captured)) {
         ++g_counters.skipped_draws;
         ctx->pc = getRegU32(ctx, 31);
         return;
@@ -280,19 +283,29 @@ void MapPass(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     g_previous_pass(ram, ctx, runtime);
     if (!map_mode) return;
     g_recording = false;
+    const bool yielded = ctx->pc != return_address;
+    // The pass yielded after skipping draws: its guest surface is incomplete and the resumed
+    // remainder runs the original (g_recording is off), so the pass mixes both paths. Clear
+    // the presented signal so the next passes redraw on the CPU until a GPU frame is
+    // presented again.
+    const bool yielded_after_skip = yielded && g_skip_policy.NotePassYielded();
+    if (yielded_after_skip) {
+        ++g_counters.skip_yielded_passes;
+        NoteGpuFrameMissed();
+    }
     const bool drop_skip_fallback = g_skip_policy.MustDropGeneration();
     if (drop_skip_fallback) {
         ++g_counters.skip_fallback_passes;
         g_list.reset();  // a skipping pass that ran any draw unskipped is never sealed
     }
-    if (ctx->pc == return_address && !drop_skip_fallback) Seal(*runtime);  // a yielded pass is never sealed
+    if (!yielded && !drop_skip_fallback) Seal(*runtime);  // a yielded pass is never sealed
     else g_list.reset();
     if (g_counters.passes % kReportEvery == 0) {
         const Counters c = ReadCounters();
         std::clog << "[map-gpu] passes=" << c.passes << " sealed=" << c.sealed << " dropped=" << c.dropped
                   << " draws=" << c.draws << " stray_hline=" << c.fills << " decode_fail=" << c.decode_failures << " unsupported=" << c.unsupported_commands
                   << " foreign=" << c.foreign_surface << " img_hit=" << c.image_cache_hits << " img_miss=" << c.image_cache_misses
-                  << " skipped_draws=" << c.skipped_draws << " skip_fallback_passes=" << c.skip_fallback_passes
+                  << " skipped_draws=" << c.skipped_draws << " skip_fallback_passes=" << c.skip_fallback_passes << " skip_yielded_passes=" << c.skip_yielded_passes
                   << " rgn_built=" << c.regions_built << " rgn_reused=" << c.regions_reused << '\n';
     }
 }
