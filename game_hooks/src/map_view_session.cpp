@@ -32,50 +32,38 @@ public:
         if (context_ == EGL_NO_CONTEXT) return false;
         renderer::UiDrawList list;
         list.RegisterSurface(1, {640, 448, renderer::UiFormat::RenderTarget, {}});
-        return blank_.initialize() && blank_.render(list);
+        return renderer_.initialize() && blank_.initialize() && blank_.render(list);
     }
 
-    std::optional<PS2OwnedPresentationFrame> Present(PS2Runtime& runtime) {
-        if (context_ == EGL_NO_CONTEXT && !Initialize()) {
-            map_gpu::strict_failure("GPU UI presentation context or blank target unavailable");
-            runtime.requestStop();
-            return std::nullopt;
-        }
+    PS2OwnedPresentationFrame Present(PS2Runtime& runtime) {
+        if (context_ == EGL_NO_CONTEXT && !Initialize())
+            throw std::runtime_error("GPU UI presentation context or blank target unavailable");
+        if (eglGetCurrentContext() != context_)
+            throw std::runtime_error("GPU UI presentation lost its owning context");
+        if (map_view::IsMapActive(runtime))
+            throw std::runtime_error("GPU UI presentation cannot compose the map and HUD");
 
         const auto frame = ui_gpu::LatestFrame();
         if (frame && generation_ != frame->generation) {
-            generation_ = frame->generation;
-            current_ = Render(frame->draws);
-            if (!current_ && !reported_rejection_) {
-                std::clog << "[ui-gpu] captured UI generation rejected by presenter\n";
-                reported_rejection_ = true;
+            const auto output = renderer_.render_for_display(frame->draws);
+            if (!output) {
+                throw std::runtime_error("GPU UI presentation rejected captured generation " +
+                                         std::to_string(frame->generation));
             }
+            current_ = PS2OwnedPresentationFrame{nullptr, output->width, output->height,
+                                                 output->width * 4, output->texture};
+            generation_ = frame->generation;
         }
-        if (!map_view::IsMapActive(runtime) && current_) return current_;
+        if (current_) return *current_;
+        // Before the first guest submission, keep the runtime on its GPU texture path.
         return PS2OwnedPresentationFrame{nullptr, 640, 448, 640 * 4, blank_.target_texture(1)};
     }
 
 private:
-    std::optional<PS2OwnedPresentationFrame> Render(const renderer::UiDrawList& list) {
-        // Selection is only defined for lists with a single possible output surface.
-        const renderer::UiSurface* target = nullptr;
-        renderer::UiKey target_key = 0;
-        for (const auto& [key, surface] : list.Surfaces()) {
-            if (surface.format != renderer::UiFormat::RenderTarget) continue;
-            if (target || surface.width > 1920 || surface.height > 1080) return std::nullopt;
-            target = &surface;
-            target_key = key;
-        }
-        if (!target || !renderer_.initialize() || !renderer_.render(list)) return std::nullopt;
-        return PS2OwnedPresentationFrame{nullptr, target->width, target->height,
-                                         target->width * 4, renderer_.target_texture(target_key)};
-    }
-
     EGLContext context_ = EGL_NO_CONTEXT;
     renderer::GlesUiRenderer renderer_, blank_;
     uint64_t generation_ = 0;
     std::optional<PS2OwnedPresentationFrame> current_;
-    bool reported_rejection_ = false;
 };
 
 }  // namespace

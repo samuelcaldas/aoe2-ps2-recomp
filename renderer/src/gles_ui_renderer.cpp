@@ -404,3 +404,22 @@ uint32_t GlesUiRenderer::target_texture(UiKey key) const {
 }
 
 } // namespace aoe2::renderer
+
+namespace aoe2::renderer {
+
+std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display(const UiDrawList& list) {
+    const UiSurface* output = nullptr;
+    UiKey output_key = 0;
+    for (const auto& [key, surface] : list.Surfaces()) {
+        if (surface.format != UiFormat::RenderTarget) continue;
+        if (output || surface.width > 1920 || surface.height > 1080) return std::nullopt;
+        output = &surface;
+        output_key = key;
+    }
+    if (!output || list.Commands().empty() || !render(list)) return std::nullopt;
+    const auto texture = target_texture(output_key);
+    if (!texture) return std::nullopt;
+    return DisplayTexture{texture, output->width, output->height};
+}
+
+} // namespace aoe2::renderer

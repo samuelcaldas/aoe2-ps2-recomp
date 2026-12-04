@@ -2,6 +2,7 @@
 
 #include <aoe2/renderer/ui_draw_list.hpp>
 
+#include <optional>
 #include <span>
 
 namespace aoe2::renderer {
@@ -17,6 +18,12 @@ public:
     bool initialize();
     // Starts with transparent targets. Unsupported commands or GL failure invalidate the pass.
     bool render(const UiDrawList& list);
+
+    struct DisplayTexture {
+        uint32_t texture, width, height;
+    };
+    // Present only a supported list with an unambiguous, drawn output.
+    std::optional<DisplayTexture> render_for_display(const UiDrawList& list);
     // Borrowed RGBA texture until the next render or teardown. List row 0 is GL row 0.
     uint32_t target_texture(UiKey key) const;
     // Diagnostic readback in list row order.

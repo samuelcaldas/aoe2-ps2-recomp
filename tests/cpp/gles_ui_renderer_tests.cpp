@@ -87,6 +87,25 @@ void test_draw_counts(GlesUiRenderer& renderer) {
     compare(renderer, list);
 }
 
+void test_display_handoff(GlesUiRenderer& renderer, const UiDrawList& multi_target) {
+    check(!renderer.render_for_display(multi_target), "ambiguous display target");
+    UiDrawList list;
+    check(list.RegisterSurface(7, {3, 2, UiFormat::RenderTarget, {}}), "display target");
+    check(!renderer.render_for_display(list), "empty display target");
+    const ClipRect bounds{0, 0, 3, 2};
+    const UiColor color{25, 61, 187, 255};
+    check(list.Add({7, bounds, bounds, UiFill{color}}), "display draw");
+    const auto frame = renderer.render_for_display(list);
+    check(frame && frame->texture && frame->texture == renderer.target_texture(7) &&
+          frame->width == 3 && frame->height == 2, "native display texture");
+    std::vector<UiColor> pixels(6);
+    check(renderer.read_rgba(7, pixels) && pixels == std::vector<UiColor>(6, color),
+          "native display pixels");
+    list.Add(UiUnsupported{UiIssue::Shape, 0});
+    check(!renderer.render_for_display(list) && !renderer.target_texture(7),
+          "unsupported producer exposed a display texture");
+}
+
 void test_sampling(GlesUiRenderer& renderer) {
     constexpr int width = 2048;
     constexpr int low = std::numeric_limits<int>::min();
@@ -234,6 +253,7 @@ int main(int argc, char** argv) {
         test_legacy_map_bindings();
         test_state(renderer, list);
         test_draw_counts(renderer);
+        test_display_handoff(renderer, list);
         test_sampling(renderer);
         auto unsupported = list;
         unsupported.Add(UiUnsupported{UiIssue::MissingHook, 0});
