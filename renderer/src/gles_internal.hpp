@@ -42,8 +42,11 @@ public:
         glGetIntegerv(GL_SCISSOR_BOX, scissor_box_);
         glGetIntegerv(GL_CURRENT_PROGRAM, &program_);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
+        for (GLuint i = 0; i < 4; ++i) {
+            glActiveTexture(GL_TEXTURE0 + i);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures_[i]);
+        }
         glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_);
         glGetFloatv(GL_COLOR_CLEAR_VALUE, clear_color_);
         glGetIntegerv(GL_PACK_ALIGNMENT, &pack_alignment_);
@@ -55,13 +58,9 @@ public:
     }
     ~GlStateGuard() {
         for (GLuint i = 0; i < 2; ++i) RestoreAttribute(i);
-        // The saved binding belongs to unit 0: restore it there, then clear units 1-3, then
-        // put the caller's active unit back last.
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, GLuint(texture_));
-        for (GLenum unit = GL_TEXTURE1; unit <= GL_TEXTURE3; ++unit) {
-            glActiveTexture(unit);
-            glBindTexture(GL_TEXTURE_2D, 0);
+        for (GLuint i = 0; i < 4; ++i) {
+            glActiveTexture(GL_TEXTURE0 + i);
+            glBindTexture(GL_TEXTURE_2D, GLuint(textures_[i]));
         }
         glBindFramebuffer(GL_FRAMEBUFFER, GLuint(framebuffer_));
         glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
@@ -101,7 +100,7 @@ private:
     }
 
     GLint framebuffer_ = 0, viewport_[4]{}, scissor_box_[4]{}, program_ = 0, active_texture_ = GL_TEXTURE0;
-    GLint texture_ = 0, array_buffer_ = 0, pack_alignment_ = 4, unpack_alignment_ = 4;
+    GLint textures_[4]{}, array_buffer_ = 0, pack_alignment_ = 4, unpack_alignment_ = 4;
     GLfloat clear_color_[4]{};
     GLboolean scissor_ = GL_FALSE, blend_ = GL_FALSE, depth_ = GL_FALSE;
     Attribute attributes_[2];

@@ -70,6 +70,7 @@ add_library(aoe2_interfaces STATIC
     renderer/src/gles_shape_atlas.cpp
     renderer/src/gles_functions.cpp
     renderer/src/gles_map_renderer.cpp
+    renderer/src/gles_ui_renderer.cpp
     renderer/src/gles_map_composer.cpp
     renderer/src/slp_frame_decoder.cpp
     renderer/src/map_generation_assembler.cpp
@@ -512,4 +513,12 @@ if(NOT NINTENDO_SWITCH AND NOT ANDROID)
         tests/cpp/ui_draw_list_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
     target_link_libraries(aoe2_ui_draw_list_tests PRIVATE aoe2_interfaces)
     add_test(NAME ui_draw_list COMMAND aoe2_ui_draw_list_tests)
+endif()
+
+if(NOT NINTENDO_SWITCH AND NOT ANDROID AND EGL_FOUND AND GLESv2_FOUND)
+    add_executable(aoe2_gles_ui_renderer_tests
+        tests/cpp/gles_ui_renderer_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
+    target_link_libraries(aoe2_gles_ui_renderer_tests PRIVATE aoe2_interfaces)
+    add_test(NAME gles_ui_renderer COMMAND aoe2_gles_ui_renderer_tests)
+    set_tests_properties(gles_ui_renderer PROPERTIES SKIP_RETURN_CODE 77)
 endif()

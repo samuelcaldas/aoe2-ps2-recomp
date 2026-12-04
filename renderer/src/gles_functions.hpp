@@ -22,6 +22,7 @@
     X(PFNGLTEXSUBIMAGE2DPROC, glTexSubImage2D) \
     X(PFNGLUNIFORM4FPROC, glUniform4f) \
     X(PFNGLCLEARCOLORPROC, glClearColor) \
+    X(PFNGLCOLORMASKPROC, glColorMask) \
     X(PFNGLCOMPILESHADERPROC, glCompileShader) \
     X(PFNGLCREATEPROGRAMPROC, glCreateProgram) \
     X(PFNGLCREATESHADERPROC, glCreateShader) \
@@ -91,6 +92,7 @@ bool LoadFunctions();
 #define glCheckFramebufferStatus ::aoe2::renderer::gl::Functions().glCheckFramebufferStatus
 #define glBlendFunc ::aoe2::renderer::gl::Functions().glBlendFunc
 #define glClear ::aoe2::renderer::gl::Functions().glClear
+#define glColorMask ::aoe2::renderer::gl::Functions().glColorMask
 #define glClearColor ::aoe2::renderer::gl::Functions().glClearColor
 #define glCompileShader ::aoe2::renderer::gl::Functions().glCompileShader
 #define glCreateProgram ::aoe2::renderer::gl::Functions().glCreateProgram
