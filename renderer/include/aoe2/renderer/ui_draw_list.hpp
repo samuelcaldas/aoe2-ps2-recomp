@@ -39,12 +39,12 @@ struct UiDraw {
     std::variant<UiFill, UiTexture> operation;
 };
 
-enum class UiIssue { Upload, Quad, Fill, Shape, Copy, Target, MissingHook };
+enum class UiIssue { Upload, Quad, Fill, Shape, Copy, Target, MissingHook, Capacity };
 
 struct UiUnsupported {
     UiIssue issue;
     uint32_t producer;
-    std::array<uint32_t, 6> arguments{};
+    std::array<uint32_t, 8> arguments{};
 };
 
 class UiDrawList {

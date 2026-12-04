@@ -3,6 +3,7 @@
 #include "game_overrides.h"
 #include "native_input_module_support.hpp"
 #include "ui_coverage_trace.hpp"
+#include "ui_gpu_capture.hpp"
 #include <iostream>
 #include <utility>
 #ifdef __SWITCH__
@@ -28,8 +29,8 @@ constexpr std::array<PS2Runtime::RecompiledFunction, 7> observers{
 
 // These are guest entry observations. Direct GIF/DMA callers can bypass them.
 namespace coverage = aoe2::game_hooks::ui_coverage;
-enum class UiEntry { Upload, Quad, Submit, Viewport, Palette, IndexedQuad,
-                     Fill, MemoryBlit, TargetState, FontTransfer };
+namespace ui_gpu = aoe2::game_hooks::ui_gpu;
+using UiEntry = ui_gpu::Entry;
 struct UiHook {
     uint32_t address;
     const char* event;
@@ -48,7 +49,9 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
     constexpr auto slot = static_cast<size_t>(Entry);
     constexpr auto event = uiHooks[slot].event;
     // The runtime can reenter a generated function at an internal resume PC.
-    if (ctx->pc == uiHooks[slot].address) {
+    if (ctx->pc == uiHooks[slot].address)
+        ui_gpu::Observe(Entry, ram, *ctx);
+    if (coverage::Enabled() && ctx->pc == uiHooks[slot].address) {
         const auto reg = [&](int index) { return getRegU32(ctx, index); };
         if constexpr (Entry == UiEntry::Upload) {
             const auto extent = coverage::ReadUploadExtent(ram, ctx);
@@ -94,13 +97,13 @@ void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
 
 template<size_t... Slots>
 void InstallUiCoverage(PS2Runtime& runtime, std::index_sequence<Slots...>) {
-    if (!coverage::Enabled()) return;
+    if (!coverage::Enabled() && !ui_gpu::Enabled()) return;
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
     // The pre-swap event and guest submission records share a mutex to order their writes.
     // The guest can advance the submission counter after the presenter samples its source frame,
     // so these events only correlate time intervals. Pixel attribution requires carrying the
     // source frame's identity through presentation.
-    runtime.setPresentationCallback([](PS2Runtime& presenter, void*) {
+    if (coverage::Enabled()) runtime.setPresentationCallback([](PS2Runtime& presenter, void*) {
         uint32_t width, height;
         presenter.presentedFrameExtent(width, height);
         coverage::Record("present", nullptr, "size=%ux%u", width, height);
@@ -111,7 +114,9 @@ void InstallUiCoverage(PS2Runtime& runtime, std::index_sequence<Slots...>) {
         const auto& hook = uiHooks[slot];
         uiOriginals[slot] = runtime.hasFunction(hook.address) ? runtime.lookupFunction(hook.address) : nullptr;
         const bool installed = uiOriginals[slot] && runtime.replaceFunction(hook.address, wrappers[slot]);
-        std::fprintf(stderr, "[ui-coverage] hook=%s installed=%d\n", hook.event, installed);
+        if (!installed) ui_gpu::MissingHook(hook.address);
+        if (coverage::Enabled())
+            std::fprintf(stderr, "[ui-coverage] hook=%s installed=%d\n", hook.event, installed);
     }
 }
 

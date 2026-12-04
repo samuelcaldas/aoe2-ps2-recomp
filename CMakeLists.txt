@@ -224,6 +224,20 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$
     if(NOT MSVC)
         target_compile_options(aoe2_ui_coverage_trace_tests PRIVATE -msse4.1)
     endif()
+    add_executable(aoe2_ui_gpu_capture_tests
+        tests/cpp/ui_gpu_capture_tests.cpp game_hooks/src/ui_gpu_capture.cpp)
+    target_include_directories(aoe2_ui_gpu_capture_tests PRIVATE game_hooks/src "${AOE2_TRACE_RUNTIME_INCLUDE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xIOP/include")
+    target_link_libraries(aoe2_ui_gpu_capture_tests PRIVATE aoe2_interfaces)
+    if(NOT MSVC)
+        target_compile_options(aoe2_ui_gpu_capture_tests PRIVATE -msse4.1)
+    endif()
+    add_test(NAME ui_gpu_capture COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=1
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> on)
+    add_test(NAME ui_gpu_capture_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_GPU_UI
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> off)
+    add_test(NAME ui_gpu_capture_explicit_off COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=0
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> off)
     add_test(NAME ui_coverage_trace COMMAND ${CMAKE_COMMAND} -E env AOE2_UI_COVERAGE_TRACE=1
              $<TARGET_FILE:aoe2_ui_coverage_trace_tests> on)
     add_test(NAME ui_coverage_trace_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_UI_COVERAGE_TRACE

@@ -172,6 +172,7 @@ if(AOE2_BUILD_GAME)
         game_hooks/src/aoe2_shape_trace.cpp
         game_hooks/src/map_draw_capture.cpp
         game_hooks/src/map_gpu_capture.cpp
+        game_hooks/src/ui_gpu_capture.cpp
         game_hooks/src/map_gpu_present.cpp
         game_hooks/src/map_gpu_skip_gs.cpp
         game_hooks/src/map_shadow_generation.cpp

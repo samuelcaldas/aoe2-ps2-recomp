@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <span>
 
 namespace aoe2::game_hooks::ui_coverage {
 
@@ -21,9 +22,8 @@ inline bool Enabled() {
     return enabled;
 }
 
-template<class T = uint32_t>
-std::optional<T> Read(const uint8_t* ram, uint32_t base, uint32_t offset = 0) {
-    if (!base) return std::nullopt;
+inline std::span<const uint8_t> ReadBytes(const uint8_t* ram, uint32_t base, uint32_t offset, size_t count) {
+    if (!base) return {};
 
     const bool scratch = ps2IsScratchpadAddress(base);
     uint32_t address = base;
@@ -38,9 +38,16 @@ std::optional<T> Read(const uint8_t* ram, uint32_t base, uint32_t offset = 0) {
 
     const auto size = scratch ? PS2_SCRATCHPAD_SIZE : PS2_RAM_SIZE;
     // Check the full field within its original region, with no wrapping or MMIO access.
-    if (!ram || uint64_t{address} + offset + sizeof(T) > size) return std::nullopt;
+    if (!ram || uint64_t{address} + offset + count > size) return {};
+    return {ram + address + offset, count};
+}
+
+template<class T = uint32_t>
+std::optional<T> Read(const uint8_t* ram, uint32_t base, uint32_t offset = 0) {
+    const auto bytes = ReadBytes(ram, base, offset, sizeof(T));
+    if (bytes.empty()) return std::nullopt;
     T value;
-    std::memcpy(&value, ram + address + offset, sizeof(T));
+    std::memcpy(&value, bytes.data(), sizeof(T));
     return value;
 }
 

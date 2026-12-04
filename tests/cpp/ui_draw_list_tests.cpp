@@ -13,7 +13,7 @@ int main() {
     const UiColor red{255, 0, 0, 255}, green{0, 255, 0, 255}, blue{0, 0, 255, 255};
     assert(list.RegisterSurface(1, {5, 1, UiFormat::RenderTarget, {}}));
     assert(list.RegisterSurface(2, {2, 1, UiFormat::Indexed8, {0, 1}}));
-    assert(list.RegisterSurface(3, {1, 1, UiFormat::Rgb5551, {0, 0xfc}}));
+    assert(list.RegisterSurface(3, {1, 1, UiFormat::Rgb5551, {31, 0x80}}));
     assert(list.RegisterSurface(4, {1, 1, UiFormat::Rgba8, {0, 255, 0, 255}}));
     assert(!list.RegisterSurface(4, {1, 1, UiFormat::Rgba8, {0, 0, 0, 0}}));
     assert(!list.RegisterSurface(5, {1, 1, UiFormat::Rgba8, {0}}));
@@ -28,9 +28,9 @@ int main() {
     assert(list.Add({1, {-1, 0, 3, 1}, {0, 0, 2, 1}, indexed}));
     assert(list.Add({1, {3, 0, 4, 1}, row, UiTexture{3, {0, 0, 1, 1}}}));
     assert(list.Add({1, {4, 0, 5, 1}, row, UiTexture{4, {0, 0, 1, 1}}}));
-    assert(test::RasterizeUi(list)->at(1) == (std::vector{blue, green, blue, blue, green}));
+    assert(test::RasterizeUi(list)->at(1) == (std::vector{blue, green, blue, red, green}));
     assert(list.Add({1, {0, 0, 4, 1}, row, UiTexture{1, {1, 0, 5, 1}}}));
-    assert(test::RasterizeUi(list)->at(1) == (std::vector{green, blue, blue, green, green}));
+    assert(test::RasterizeUi(list)->at(1) == (std::vector{green, blue, red, green, green}));
     list.Add(UiUnsupported{UiIssue::Shape, 0x25e640});
     assert(!test::RasterizeUi(list));
 }

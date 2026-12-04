@@ -11,6 +11,7 @@
 #include "ps2_runtime.h"
 #include "shape_trace_model.hpp"
 #include "ui_coverage_trace.hpp"
+#include "ui_gpu_capture.hpp"
 
 #include <iomanip>
 
@@ -196,6 +197,8 @@ template <std::size_t Slot>
 void ObservedDraw(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     const uint32_t shape = getRegU32(ctx, kRegA0);
     const uint32_t area = getRegU32(ctx, kRegA1);
+    if (ctx->pc == g_draw_entries[Slot])
+        ui_gpu::Observe(ui_gpu::Entry::Shape, rdram, *ctx);
     if (coverage::Enabled() && ctx->pc == g_draw_entries[Slot]) {
         std::lock_guard lock(g_mutex);
         std::ostringstream identity;
@@ -269,7 +272,7 @@ constexpr std::array<PS2Runtime::RecompiledFunction, kMaxDrawEntries> kDrawObser
 
 std::vector<uint32_t> DrawEntries() {
     std::vector<uint32_t> entries{kShapeDraw};
-    if (coverage::Enabled()) entries.push_back(kAlternateShapeDraw);
+    if (coverage::Enabled() || ui_gpu::Enabled()) entries.push_back(kAlternateShapeDraw);
     const char* extra = g_interval ? std::getenv("AOE2_SHAPE_TRACE_EXTRA") : nullptr;
     for (char* cursor = const_cast<char*>(extra); cursor != nullptr && *cursor != '\0';) {
         char* end = nullptr;
@@ -294,19 +297,22 @@ void InstallShapeTrace(PS2Runtime& runtime) {
     if (const char* text = std::getenv("AOE2_SHAPE_TRACE"))
         g_interval = std::max<uint64_t>(1, std::strtoull(text, nullptr, 10));
 #endif
-    if (!g_interval && !coverage::Enabled()) return;
+    if (!g_interval && !coverage::Enabled() && !ui_gpu::Enabled()) return;
 
     const auto install = [&](const char* event, uint32_t address, PS2Runtime::RecompiledFunction observer,
                              PS2Runtime::RecompiledFunction& original) {
-        if (!coverage::Enabled()) {
+        if (!coverage::Enabled() && !ui_gpu::Enabled()) {
             Wrap(runtime, address, observer, original);
             return;
         }
         original = runtime.hasFunction(address) ? runtime.lookupFunction(address) : nullptr;
         const bool installed = original && runtime.replaceFunction(address, observer);
-        std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=%d\n", event, address, installed);
+        if (!installed) ui_gpu::MissingHook(address);
+        if (coverage::Enabled())
+            std::fprintf(stderr, "[ui-coverage] hook=%s producer=%08x installed=%d\n", event, address, installed);
     };
-    install("shape-load", kShapeLoad, ObservedLoad, g_original_load);
+    if (g_interval || coverage::Enabled())
+        install("shape-load", kShapeLoad, ObservedLoad, g_original_load);
     if (g_interval && std::getenv("AOE2_SHAPE_TRACE_PIXELS"))
         Wrap(runtime, 0x17e350, ObservedRaster, g_original_raster);
     const std::vector<uint32_t> entries = DrawEntries();
