@@ -110,17 +110,29 @@ def menu_is_visible(state: str, labels: tuple[str, ...]) -> bool:
     return tuple(" ".join(label.casefold().split()) for label in labels) == MENU_LABELS[state]
 
 
-def read_menu_labels(window: str, window_size: tuple[int, int]) -> tuple[str, ...]:
+MENU_ROWS = ("150x23+342+114", "150x23+342+188")
+PROFILE_CONFIRM_ROWS = ("225x28+166+201", "150x30+202+242")
+PROFILE_CONFIRM_POINT = (245, 315)
+
+
+def is_profile_confirmation(labels: tuple[str, ...]) -> bool:
+    name, question = (" ".join(label.casefold().split()) for label in labels)
+    return name.startswith("is the name ") and question == "correct?"
+
+
+def read_screen_labels(
+    window: str, window_size: tuple[int, int], rows: tuple[str, ...],
+) -> tuple[str, ...]:
     left, top, width, height = map(round, frame_destination(window_size))
     image = subprocess.run(
         ["xwd", "-silent", "-id", window],
         env={**os.environ, "DISPLAY": DISPLAY}, capture_output=True, check=True, timeout=5,
     ).stdout
     labels = []
-    for y in (114, 188):
+    for row_geometry in rows:
         row = subprocess.run(
             ["convert", "xwd:-", "-crop", f"{width}x{height}+{left}+{top}", "+repage",
-             "-resize", "560x448!", "-crop", f"150x23+342+{y}", "+repage",
+             "-resize", "560x448!", "-crop", row_geometry, "+repage",
              "-resize", "400%", "png:-"],
             input=image, capture_output=True, check=True, timeout=5,
         ).stdout
@@ -284,10 +296,16 @@ def drive(
     watcher = LogMarkerWatcher(log_path, lambda: game.poll() is None)
     def await_screen(state: str, timeout: float) -> bool:
         deadline = time.monotonic() + timeout
+        retried_confirmation = False
         while time.monotonic() < deadline and game.poll() is None:
             try:
-                if menu_is_visible(state, read_menu_labels(window, window_size)):
+                if menu_is_visible(state, read_screen_labels(window, window_size, MENU_ROWS)):
                     return True
+                if state == "main_menu" and not retried_confirmation and is_profile_confirmation(
+                    read_screen_labels(window, window_size, PROFILE_CONFIRM_ROWS)
+                ):
+                    backend.tap(PROFILE_CONFIRM_POINT)
+                    retried_confirmation = True
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 if game.poll() is None:
                     raise

@@ -1,6 +1,6 @@
 import unittest
 
-from tools.drive_desktop_scenario import GPU_MAP_MARKER, SCENARIO_NAMES, boot_steps, build_scenario, menu_is_visible
+from tools.drive_desktop_scenario import GPU_MAP_MARKER, SCENARIO_NAMES, boot_steps, build_scenario, is_profile_confirmation, menu_is_visible
 from tools.scenarios import DESKTOP_MENUS, MAP_MARKER, MenuLayout, Press, Tap, UnresolvedLayoutError
 
 MEASURED = MenuLayout(
@@ -45,6 +45,11 @@ class DesktopScenarioTableTests(unittest.TestCase):
         self.assertFalse(menu_is_visible("single_player_menu", ("Multiplayer", "History")))
         self.assertFalse(menu_is_visible("main_menu", ("New Player", "Name")))
         self.assertFalse(menu_is_visible("main_menu", ("", "")))
+
+    def test_only_the_profile_confirmation_is_safe_to_retry(self):
+        self.assertTrue(is_profile_confirmation(("Is the name Anonymous", "correct?")))
+        self.assertFalse(is_profile_confirmation(("New Player", "Name")))
+        self.assertFalse(is_profile_confirmation(("Is the name Anonymous", "")))
 
     def test_strict_map_waits_for_the_gpu_frame_marker(self):
         normal = build_scenario("random-map-start", MEASURED)
