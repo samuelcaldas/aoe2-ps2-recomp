@@ -31,6 +31,7 @@
 namespace {
 
 namespace coverage = aoe2::game_hooks::ui_coverage;
+namespace ui_gpu = aoe2::game_hooks::ui_gpu;
 
 constexpr uint32_t kShapeLoad = 0x0025D6D0;
 constexpr uint32_t kShapeDraw = 0x0025E640;

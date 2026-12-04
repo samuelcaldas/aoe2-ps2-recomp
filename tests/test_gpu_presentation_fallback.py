@@ -149,9 +149,30 @@ int main(int, char** arguments) {
     InstallNativeGpu(runtime);
     std::cout.rdbuf(previous);
     const std::string check(arguments[1]);
-    if (check == "trace-off" || check == "shape-trace" || check == "legacy-shape-trace")
+    if (check == "trace-off" || check == "shape-trace" || check == "legacy-shape-trace" || check == "capture-on")
         InstallShapeTrace(runtime);
     if (check == "trace-off") return runtime.lookups || runtime.replacements || runtime.presentation_callback;
+    if (check == "capture-on") {
+        using namespace aoe2::game_hooks::ui_gpu;
+        using namespace aoe2::renderer;
+        if (runtime.replacements != uiHooks.size() + 1 || runtime.presentation_callback) return 1;
+        R5900Context ctx{};
+        auto* ram = runtime.memory().getRDRAM();
+        ctx.pc = 0x25eb14;
+        runtime.observers.at(0x25eb10)(ram, &ctx, &runtime);
+        ctx.pc = 0x25eb10;
+        runtime.observers.at(ctx.pc)(ram, &ctx, &runtime);
+        ctx.pc = 0x388014;
+        runtime.submit(ram, &ctx, &runtime);
+        if (LatestFrame()) return 1;
+        ctx.pc = 0x388010;
+        runtime.submit(ram, &ctx, &runtime);
+        const auto frame = LatestFrame();
+        if (!frame || frame->generation != 1 || frame->draws.Commands().size() != 2) return 1;
+        const auto& commands = frame->draws.Commands();
+        return runtime.forwards != 4 || std::get<UiUnsupported>(commands[0]).producer != 0x25eb10 ||
+               std::get<UiUnsupported>(commands[1]).issue != UiIssue::MissingHook;
+    }
     if (check == "legacy-shape-trace") {
         if (runtime.replacements != 4 || runtime.presentation_callback) return 1;
         R5900Context ctx{};
@@ -234,9 +255,11 @@ class TestGpuPresentationFallback(unittest.TestCase):
             "renderer/src/gles_context.cpp", "renderer/src/gles_shader.cpp",
             "renderer/src/gles_batch.cpp", "renderer/src/gles_font.cpp",
             "renderer/src/hud_layout.cpp", "input/src/hud_inverse_mapper.cpp",
+            "renderer/src/ui_draw_list.cpp", "game_hooks/src/ui_gpu_capture.cpp",
         ]
         command = ["g++", "-std=c++20", f"-I{cls.staging}", f"-I{ROOT / 'game_hooks/src'}"]
         command += [f"-I{ROOT / name / 'include'}" for name in ("assets", "core", "renderer", "input")]
+        command += [f"-I{ROOT / 'third_party/PS2Recomp/ps2xRuntime/include'}"]
         command += [str(cls.staging / "harness.cpp"), *[str(ROOT / path) for path in sources],
                     "-o", str(cls.executable)]
         result = subprocess.run(command, capture_output=True, text=True)
@@ -258,9 +281,12 @@ class TestGpuPresentationFallback(unittest.TestCase):
         offsets = struct.pack("<I", 8256) * 1024
         (interface / "50102.slp").write_bytes(header + frame + outlines + offsets + commands)
 
-    def check_fallback(self, check, trace=None, legacy=False):
+    def check_fallback(self, check, trace=None, legacy=False, capture=None):
         env = dict(os.environ)
         env.pop("AOE2_UI_COVERAGE_TRACE", None)
+        env.pop("AOE2_GPU_UI", None)
+        if capture is not None:
+            env["AOE2_GPU_UI"] = capture
         for name in ("AOE2_SHAPE_TRACE", "AOE2_SHAPE_TRACE_DRAWS", "AOE2_SHAPE_TRACE_EXTRA",
                      "AOE2_SHAPE_TRACE_PIXELS"):
             env.pop(name, None)
@@ -277,6 +303,9 @@ class TestGpuPresentationFallback(unittest.TestCase):
         for setting in (None, "0"):
             with self.subTest(setting=setting):
                 self.assertNotIn("[ui-coverage]", self.check_fallback("trace-off", setting))
+
+    def test_capture_installs_without_trace_and_ignores_resumes(self):
+        self.assertNotIn("[ui-coverage]", self.check_fallback("capture-on", capture="1"))
 
     def test_enabled_trace_correlates_present_with_guest_entry(self):
         log = self.check_fallback("trace-on", "1")
