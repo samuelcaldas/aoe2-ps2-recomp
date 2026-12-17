@@ -17,12 +17,15 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.scenarios import (  # noqa: E402
+    AwaitMarker,
+    AwaitScreen,
     DESKTOP_MENUS,
     CheckpointRecorder,
     LogMarkerWatcher,
@@ -37,6 +40,7 @@ from tools.scenarios import (  # noqa: E402
     calibration_steps,
     random_map_steps,
 )
+from tools.presentation_geometry import frame_destination  # noqa: E402
 from tools.validate_desktop import (  # noqa: E402
     EVIDENCE_DIR,
     OWNED_DISC_IMAGE,
@@ -96,19 +100,77 @@ def boot_steps() -> tuple[Step, ...]:
     return tuple(steps)
 
 
-def build_scenario(name: str, menus: MenuLayout = DESKTOP_MENUS) -> tuple[Step, ...]:
+MENU_LABELS = {
+    "main_menu": ("multiplayer", "history"),
+    "single_player_menu": ("random map", "death match"),
+}
+
+
+def menu_is_visible(state: str, labels: tuple[str, ...]) -> bool:
+    return tuple(" ".join(label.casefold().split()) for label in labels) == MENU_LABELS[state]
+
+
+MENU_ROWS = ("150x23+342+114", "150x23+342+188")
+PROFILE_CONFIRM_ROWS = ("225x28+166+201", "150x30+202+242")
+PROFILE_CONFIRM_POINT = (245, 315)
+
+
+def is_profile_confirmation(labels: tuple[str, ...]) -> bool:
+    name, question = (" ".join(label.casefold().split()) for label in labels)
+    return name.startswith("is the name ") and question == "correct?"
+
+
+def read_screen_labels(
+    window: str, window_size: tuple[int, int], rows: tuple[str, ...],
+) -> tuple[str, ...]:
+    left, top, width, height = map(round, frame_destination(window_size))
+    image = subprocess.run(
+        ["xwd", "-silent", "-id", window],
+        env={**os.environ, "DISPLAY": DISPLAY}, capture_output=True, check=True, timeout=5,
+    ).stdout
+    labels = []
+    for row_geometry in rows:
+        row = subprocess.run(
+            ["convert", "xwd:-", "-crop", f"{width}x{height}+{left}+{top}", "+repage",
+             "-resize", "560x448!", "-crop", row_geometry, "+repage",
+             "-resize", "400%", "png:-"],
+            input=image, capture_output=True, check=True, timeout=5,
+        ).stdout
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "7"],
+            input=row, capture_output=True, check=True, timeout=5,
+        )
+        labels.append(result.stdout.decode("utf-8"))
+    return tuple(labels)
+
+
+GPU_MAP_MARKER = b"[map-gpu] composed first strict GPU map frame"
+GPU_STRICT_FAILURE = "[gpu-strict] FAIL"
+
+
+def build_scenario(
+    name: str, menus: MenuLayout = DESKTOP_MENUS, *, strict_gpu: bool = False
+) -> tuple[Step, ...]:
     """Return the steps for a scenario; raises ValueError for removed names and
     UnresolvedLayoutError while a required point has not been measured."""
     if name in REMOVED_SCENARIOS:
         raise ValueError(f"scenario {name!r} was removed; {REMOVED_SCENARIOS[name]}")
+    main_menu = AwaitScreen(name="main-menu", state="main_menu", timeout_seconds=15, checkpoint=True)
+    single_menu = AwaitScreen(name="single-player-menu", state="single_player_menu",
+                              timeout_seconds=15, checkpoint=True)
+    boot = boot_steps() + (main_menu,)
     if name == "main-menu":
-        return boot_steps()
+        return boot
     if name == "single-player":
-        return boot_steps() + (Tap(name="single-player", point=menus.single_player, settle_seconds=10),)
-    if name == "random-map-start":
-        return boot_steps() + random_map_steps(menus)
-    if name == "calibration":
-        return boot_steps() + random_map_steps(menus) + calibration_steps()
+        return boot + (Tap(name="single-player", point=menus.single_player), single_menu)
+    if name in MAP_VIEW_SCENARIOS:
+        steps = random_map_steps(menus)
+        if strict_gpu:
+            steps = tuple(
+                replace(step, marker=GPU_MAP_MARKER) if isinstance(step, AwaitMarker) else step
+                for step in steps
+            )
+        return boot + steps[:1] + (single_menu,) + steps[1:] + (calibration_steps() if name == "calibration" else ())
     raise ValueError(f"unknown scenario {name!r}")
 
 
@@ -232,9 +294,29 @@ def drive(
     """Run the steps against the live game window and return the RunResult."""
     backend = XdotoolMouseBackend(run, window, window_size)
     watcher = LogMarkerWatcher(log_path, lambda: game.poll() is None)
+    def await_screen(state: str, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        retried_confirmation = False
+        while time.monotonic() < deadline and game.poll() is None:
+            try:
+                if menu_is_visible(state, read_screen_labels(window, window_size, MENU_ROWS)):
+                    return True
+                if state == "main_menu" and not retried_confirmation and is_profile_confirmation(
+                    read_screen_labels(window, window_size, PROFILE_CONFIRM_ROWS)
+                ):
+                    backend.tap(PROFILE_CONFIRM_POINT)
+                    retried_confirmation = True
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if game.poll() is None:
+                    raise
+                return False
+            time.sleep(1)
+        return False
+
     runner = ScenarioRunner(
         backend=backend,
         await_marker=watcher.await_marker,
+        await_screen=await_screen,
         is_alive=lambda: game.poll() is None,
         observer=recorder,
         settle_scale=factor,
@@ -243,9 +325,9 @@ def drive(
     return runner.run(steps)
 
 
-def check_scenario_preconditions(parser, args) -> None:
+def check_scenario_preconditions(parser, args, *, strict_gpu: bool = False) -> None:
     """Fail fast on flags a scenario cannot use, before any display or game is started."""
-    if args.scenario in MAP_VIEW_SCENARIOS and os.environ.get("AOE2_MAP_VIEW") not in (
+    if not strict_gpu and args.scenario in MAP_VIEW_SCENARIOS and os.environ.get("AOE2_MAP_VIEW") not in (
         "native",
         "relocation",
     ):
@@ -305,16 +387,17 @@ def main(argv: list | None = None) -> int:
         parser.error("--label must contain only ASCII letters, digits, '-' or '_'")
     if args.binary and not args.binary.is_file():
         parser.error(f"game executable not found: {args.binary}")
-    check_scenario_preconditions(parser, args)
+    strict_gpu = os.environ.get("AOE2_GPU_STRICT") == os.environ.get("AOE2_MAP_GPU") == "1"
+    check_scenario_preconditions(parser, args, strict_gpu=strict_gpu)
     try:
-        steps = build_scenario(args.scenario)
+        steps = build_scenario(args.scenario, strict_gpu=strict_gpu)
     except UnresolvedLayoutError as error:
         parser.error(f"{error}; capture the Game Settings screen and measure it in tools/scenarios/layout.py")
     except ValueError as error:
         parser.error(str(error))
 
     evidence_name = f"{args.scenario}-{args.label}" if args.label else args.scenario
-    for tool in ("Xvfb", "xdotool", "xwd", "convert"):
+    for tool in ("Xvfb", "xdotool", "xwd", "convert", "tesseract"):
         if shutil.which(tool) is None:
             sys.stderr.write(f"PREFLIGHT FAILED: {tool} missing\n")
             return 2
@@ -377,15 +460,20 @@ def main(argv: list | None = None) -> int:
             )
             if args.stacks and game.poll() is None:
                 save_stacks(game.pid, evidence_name)
-            return 1
-        if args.stacks:
+        elif args.stacks:
             save_stacks(game.pid, evidence_name)
     finally:
         if game is not None:
             stop_process(game)
         stop_process(display)
         log.close()
-    return 0
+    if strict_gpu:
+        with log_path.open(errors="replace") as run_log:
+            failures = sum(line.count(GPU_STRICT_FAILURE) for line in run_log)
+        if failures:
+            sys.stderr.write(f"GPU strict validation found {failures} failures in {log_path}\n")
+            return 1
+    return 0 if result.passed else 1
 
 
 if __name__ == "__main__":

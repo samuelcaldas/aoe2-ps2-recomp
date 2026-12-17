@@ -13,6 +13,7 @@ constexpr std::array<uint32_t, 16> entries{
 struct State {
     MapViewMode mode = MapViewMode::Legacy;
     Relocation relocation;
+    std::atomic_bool map_active{false};
     MapArenaLease lease;
     std::array<PS2Runtime::RecompiledFunction, entries.size()> originals{};
     std::array<uint32_t, kArenaVSpanSlotCount> vspan_owners{};

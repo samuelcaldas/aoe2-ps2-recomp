@@ -9,7 +9,7 @@ public:
     GlesContext() = default;
     ~GlesContext();
 
-    bool Initialize(uint32_t width, uint32_t height);
+    bool Initialize(uint32_t width, uint32_t height, int client_version = 3);
     void SwapBuffers();
     void Teardown();
 
@@ -19,7 +19,7 @@ public:
 
 private:
     bool InitSwitchEgl(uint32_t width, uint32_t height);
-    bool InitDesktopEgl(uint32_t width, uint32_t height);
+    bool InitDesktopEgl(uint32_t width, uint32_t height, int client_version);
 
     uint32_t width_{0};
     uint32_t height_{0};

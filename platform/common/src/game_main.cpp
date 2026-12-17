@@ -12,6 +12,7 @@ extern "C" void switch_early_terminate(void) noexcept;
 #include <aoe2/game_hooks/map_view_session.hpp>
 #endif
 #include "ps2_runtime.h"
+#include "../../game_hooks/src/map_gpu_strict.hpp"
 #if defined(__SWITCH__)
 #include <switch.h>
 #include <aoe2/platform/switch/switch_platform.hpp>
@@ -35,10 +36,20 @@ void use_disc_image(const std::filesystem::path& image) {
     std::cerr << "[main] disc image: " << image.string() << '\n';
 }
 
+void require_supported_presentation() {
+    using namespace aoe2::game_hooks::map_gpu;
+    if (!strict_requested()) return;
+
+    constexpr auto reason = "GPU menus unavailable; GPU HUD unavailable";
+    strict_failure(reason);
+    throw std::runtime_error(reason);
+}
+
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
 #endif
+    require_supported_presentation();
     PS2Runtime runtime;
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);
@@ -63,6 +74,16 @@ void use_disc_image(const std::filesystem::path& image) {
     }
     LogSink::DebugOut("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
 #endif
+    // ELF loading makes runtime.ini settings available.
+    require_supported_presentation();
+    if (RuntimeSettings::Get("AOE2_GPU_UI") == "1") {
+#if !defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) || !defined(AOE2_HAS_GLES)
+        throw std::runtime_error("AOE2_GPU_UI requires the experimental native GLES build");
+#elif !defined(__SWITCH__)
+        if (RuntimeSettings::Get("AOE2_MAP_GPU") != "1")
+            throw std::runtime_error("AOE2_GPU_UI requires AOE2_MAP_GPU=1 to activate the desktop native presenter");
+#endif
+    }
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
     aoe2::game_hooks::MapViewSession map_view_session(runtime);
 #endif

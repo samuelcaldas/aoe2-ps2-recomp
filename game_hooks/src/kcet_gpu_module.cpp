@@ -2,7 +2,10 @@
 #include "gpu_snapshot.hpp"
 #include "game_overrides.h"
 #include "native_input_module_support.hpp"
+#include "ui_coverage_trace.hpp"
+#include "ui_gpu_capture.hpp"
 #include <iostream>
+#include <utility>
 #ifdef __SWITCH__
 #include <aoe2/renderer/map_view_compositor.hpp>
 #include "runtime/runtime_settings.h"
@@ -23,6 +26,105 @@ void Observed(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
 }
 constexpr std::array<PS2Runtime::RecompiledFunction, 7> observers{
     Observed<0>, Observed<1>, Observed<2>, Observed<3>, Observed<4>, Observed<5>, Observed<6>};
+
+// These are guest entry observations. Direct GIF/DMA callers can bypass them.
+namespace coverage = aoe2::game_hooks::ui_coverage;
+namespace ui_gpu = aoe2::game_hooks::ui_gpu;
+using UiEntry = ui_gpu::Entry;
+struct UiHook {
+    uint32_t address;
+    const char* event;
+};
+constexpr std::array uiHooks{
+    UiHook{0x21df50, "upload"}, UiHook{0x21cfb0, "quad"}, UiHook{0x388010, "submit"},
+    UiHook{0x21a960, "viewport"}, UiHook{0x21b560, "palette-pack"},
+    UiHook{0x21c990, "indexed-quad"}, UiHook{0x21d2c0, "fill"},
+    UiHook{0x21b130, "memory-blit"}, UiHook{0x21e370, "target-state"},
+    UiHook{0x224b90, "font-transfer"},
+};
+std::array<PS2Runtime::RecompiledFunction, uiHooks.size()> uiOriginals{};
+
+template<UiEntry Entry>
+void ObserveUi(uint8_t* ram, R5900Context* ctx, PS2Runtime* runtime) {
+    constexpr auto slot = static_cast<size_t>(Entry);
+    constexpr auto event = uiHooks[slot].event;
+    // The runtime can reenter a generated function at an internal resume PC.
+    if (ctx->pc == uiHooks[slot].address && ui_gpu::Enabled()) {
+        if constexpr (Entry == UiEntry::Submit) {
+            const auto& gs = runtime->memory().gs();
+            ui_gpu::Submit(gs.pmode, gs.dispfb1, gs.dispfb2);
+        } else {
+            ui_gpu::Observe(Entry, ram, *ctx);
+        }
+    }
+    if (coverage::Enabled() && ctx->pc == uiHooks[slot].address) {
+        const auto reg = [&](int index) { return getRegU32(ctx, index); };
+        if constexpr (Entry == UiEntry::Upload) {
+            const auto extent = coverage::ReadUploadExtent(ram, ctx);
+            coverage::Record(event, ctx, "target_bp=%04x source=%08x format=%x xy=%u,%u size=%ux%s",
+                             reg(5), reg(8), reg(6) & 0xffff, reg(9) & 0xffff, reg(10) & 0xffff,
+                             extent.width, coverage::Field(extent.height, "%u").c_str());
+        } else if constexpr (Entry == UiEntry::Palette) {
+            const auto slot = coverage::Read<uint16_t>(ram, reg(4), 2);
+            coverage::Record(event, ctx, "palette_object=%08x logical_rgba=%08x slot=%s",
+                             reg(4), reg(5), coverage::Field(slot ? std::optional<unsigned>{unsigned(*slot) >> 4u}
+                                                                 : std::nullopt, "%u").c_str());
+        } else if constexpr (Entry == UiEntry::Viewport || Entry == UiEntry::MemoryBlit) {
+            const auto target = reg(4);
+            const auto source = reg(6);
+            const auto field = [&](uint32_t base, uint32_t offset, const char* format = "%08x") {
+                return coverage::Field(coverage::Read(ram, base, offset), format);
+            };
+            unsigned descriptor = 0;
+            std::string descriptorValue = "?";
+            if constexpr (Entry == UiEntry::MemoryBlit) {
+                descriptor = reg(9);
+                descriptorValue = descriptor ? field(descriptor, 0x5c) : field(target, 0x70);
+            }
+            coverage::Record(event, ctx,
+                             "target_view=%08x target_base=%s source_view=%08x source_base=%s "
+                             "palette_object=%s format=%s pitch=%s flags=%x target_rect=%08x source_rect=%08x "
+                             "key_descriptor=%08x key_or_fill=%s",
+                             target, field(target, 0x54).c_str(), source, field(source, 0x54).c_str(),
+                             field(source, 0x14).c_str(), field(source, 0x1c, "%x").c_str(),
+                             field(source, 0x40, "%u").c_str(), reg(8), reg(5), reg(7),
+                             descriptor, descriptorValue.c_str());
+        } else if constexpr (Entry == UiEntry::IndexedQuad) {
+            const auto tex = coverage::ReadIndexedTexture(ctx);
+            coverage::Record(event, ctx, "texture_bp=%04x clut_bp=%04x format=%x packet=%08x uv=%08x xy=%08x",
+                             tex.textureBase, tex.paletteBase, tex.format, reg(4), reg(8), reg(9));
+        } else {
+            coverage::Record(event, ctx, "a0=%08x a1=%08x a2=%08x a3=%08x t0=%08x t1=%08x t2=%08x t3=%08x",
+                             reg(4), reg(5), reg(6), reg(7), reg(8), reg(9), reg(10), reg(11));
+        }
+    }
+    uiOriginals[slot](ram, ctx, runtime);
+}
+
+template<size_t... Slots>
+void InstallUiCoverage(PS2Runtime& runtime, std::index_sequence<Slots...>) {
+    if (!coverage::Enabled() && !ui_gpu::Enabled()) return;
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+    // The pre-swap event and guest submission records share a mutex to order their writes.
+    // The guest can advance the submission counter after the presenter samples its source frame,
+    // so these events only correlate time intervals. Pixel attribution requires carrying the
+    // source frame's identity through presentation.
+    if (coverage::Enabled()) runtime.setPresentationCallback([](PS2Runtime& presenter, void*) {
+        uint32_t width, height;
+        presenter.presentedFrameExtent(width, height);
+        coverage::Record("present", nullptr, "size=%ux%u", width, height);
+    }, nullptr);
+#endif
+    constexpr std::array wrappers{ObserveUi<static_cast<UiEntry>(Slots)>...};
+    for (size_t slot = 0; slot < uiHooks.size(); ++slot) {
+        const auto& hook = uiHooks[slot];
+        uiOriginals[slot] = runtime.hasFunction(hook.address) ? runtime.lookupFunction(hook.address) : nullptr;
+        const bool installed = uiOriginals[slot] && runtime.replaceFunction(hook.address, wrappers[slot]);
+        if (!installed) ui_gpu::MissingHook(hook.address);
+        if (coverage::Enabled())
+            std::fprintf(stderr, "[ui-coverage] hook=%s installed=%d\n", hook.event, installed);
+    }
+}
 
 #ifdef __SWITCH__
 // ABI verified against the owner decompilation (samuelcaldas/age-of-empires-2-decomp,
@@ -312,6 +414,7 @@ void InstallNativeGpu(PS2Runtime& runtime) {
 #ifdef __SWITCH__
     InstallSurfaceTrace(runtime);
 #endif
+    InstallUiCoverage(runtime, std::make_index_sequence<uiHooks.size()>{});
     const bool native = native_input::ReadSwitches().Enabled("gpu");
     if (native) {
         gpu::Install(runtime);

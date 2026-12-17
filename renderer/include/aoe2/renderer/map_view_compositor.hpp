@@ -22,6 +22,16 @@ struct IndexedLayerView {
 bool PaintIndexedLayer(std::span<uint8_t> output, uint32_t outputWidth, uint32_t outputHeight,
                        IndexedLayerView layer, const MapPalette& palette, int32_t left, int32_t top) noexcept;
 
+/// Rows of an output frame that PaintHudOverlay wrote (full-width, contiguous).
+struct RowRange {
+    uint32_t first, count;
+};
+
+/// Writes only the legacy HUD bands into output (output_width*output_height RGBA, row-major,
+/// caller-owned and zero-initialised once: everything outside the bands stays transparent so a
+/// GPU map layer shows through). Returns the bands' row ranges; empty on validation failure.
+std::vector<RowRange> PaintHudOverlay(std::span<uint8_t> output, RgbaFrameView legacy, const MapViewLayout& layout) noexcept;
+
 struct MapFrameSnapshot {
     uint32_t width, height, pitch;
     std::vector<uint8_t> indices;

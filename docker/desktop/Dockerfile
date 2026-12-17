@@ -10,7 +10,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build git ca-certificates pkg-config python3 tzdata \
       libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
-      libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev \
+      libgl1-mesa-dev libglu1-mesa-dev libegl-dev libgles-dev libwayland-dev libxkbcommon-dev \
       libasound2-dev libpulse-dev \
       libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev \
       xvfb x11-apps imagemagick \

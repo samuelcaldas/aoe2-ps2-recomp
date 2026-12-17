@@ -7,6 +7,7 @@
 // the RPC, and every guest sceMc* entry polls that semaphore first (without it they return -200).
 #include "game_overrides.h"
 #include "ps2_runtime.h"
+#include "runtime/runtime_settings.h"
 #include "native_input_module_support.hpp"
 #include <aoe2/mc/native_host_mc.hpp>
 
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -243,6 +245,55 @@ const std::array<LibmcEntry, 17> kEntries = {{
     {0x001113B0, &NativeSceMcRename, "sceMcRename"},
 }};
 
+// Opt-in libmc trace (AOE2_MC_TRACE=1 in runtime.ini): one line per native call with the
+// argument registers captured before the handler, v0 after it, and for GetInfo/Sync the
+// values written to guest outputs (read only for addresses inside EE RAM).
+constexpr uint32_t kTraceRamBytes = 32u * 1024u * 1024u;
+constexpr unsigned kTraceLineLimit = 200;
+unsigned g_trace_lines = 0;
+
+std::string TraceWord(uint8_t* rdram, uint32_t address) {
+    if (address == 0 || address >= kTraceRamBytes - 4u) return "-";
+    uint32_t value;
+    std::memcpy(&value, &rdram[address], 4);
+    return std::to_string(static_cast<int32_t>(value));
+}
+
+void TraceOutputs(const std::string& name, uint8_t* rdram, const uint32_t (&args)[6]) {
+    if (name == "sceMcGetInfo")
+        std::cout << " type=" << TraceWord(rdram, args[2]) << " free=" << TraceWord(rdram, args[3])
+                  << " format=" << TraceWord(rdram, args[4]);
+    if (name == "sceMcSync")
+        std::cout << " cmd=" << TraceWord(rdram, args[1]) << " result=" << TraceWord(rdram, args[2]);
+}
+
+template <std::size_t Index>
+void TracedEntry(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
+    const LibmcEntry& entry = kEntries[Index];
+    const uint32_t args[6] = {getRegU32(ctx, 4), getRegU32(ctx, 5), getRegU32(ctx, 6),
+                              getRegU32(ctx, 7), getRegU32(ctx, 8), getRegU32(ctx, 9)};
+    entry.handler(rdram, ctx, runtime);
+    if (g_trace_lines >= kTraceLineLimit) return;
+    ++g_trace_lines;
+    std::cout << "[mc-trace] " << entry.name << " a0=" << args[0] << " a1=" << args[1] << std::hex
+              << " a2=0x" << args[2] << " a3=0x" << args[3] << " t0=0x" << args[4] << std::dec
+              << " -> v0=" << static_cast<int32_t>(getRegU32(ctx, 2));
+    TraceOutputs(entry.name, rdram, args);
+    std::cout << '\n';
+}
+
+template <std::size_t... Index>
+constexpr std::array<PS2Runtime::RecompiledFunction, sizeof...(Index)> MakeTraced(std::index_sequence<Index...>) {
+    return {&TracedEntry<Index>...};
+}
+
+const auto kTracedEntries = MakeTraced(std::make_index_sequence<kEntries.size()>{});
+
+bool TraceEnabled() {
+    const auto value = RuntimeSettings::Get("AOE2_MC_TRACE");
+    return value && *value == "1";
+}
+
 void InstallNativeMc(PS2Runtime& runtime) {
     const auto switches = aoe2::game_hooks::native_input::ReadSwitches();
     if (!switches.Enabled("memory_card")) {
@@ -264,11 +315,14 @@ void InstallNativeMc(PS2Runtime& runtime) {
     std::cout << "[aoe2] native libmc roots: mc0=" << mc0_root.string()
               << " mc1=" << mc1_root.string() << '\n';
 
+    const bool trace = TraceEnabled();
     std::size_t installed = 0;
-    for (const auto& entry : kEntries) {
+    for (std::size_t i = 0; i < kEntries.size(); ++i) {
+        const auto& entry = kEntries[i];
         if (!runtime.hasFunction(entry.address)) continue;
-        if (runtime.replaceFunction(entry.address, entry.handler)) ++installed;
+        if (runtime.replaceFunction(entry.address, trace ? kTracedEntries[i] : entry.handler)) ++installed;
     }
+    if (trace) std::cout << "[mc-trace] enabled (first " << kTraceLineLimit << " calls)\n";
     std::cout << "[aoe2] native libmc: installed " << installed << "/" << kEntries.size() << " functions\n";
 }
 

@@ -65,6 +65,15 @@ add_library(aoe2_interfaces STATIC
     renderer/src/hud_layout.cpp
     renderer/src/map_view_layout.cpp
     renderer/src/map_view_compositor.cpp
+    renderer/src/map_draw_list.cpp
+    renderer/src/ui_draw_list.cpp
+    renderer/src/gles_shape_atlas.cpp
+    renderer/src/gles_functions.cpp
+    renderer/src/gles_map_renderer.cpp
+    renderer/src/gles_ui_renderer.cpp
+    renderer/src/gles_map_composer.cpp
+    renderer/src/slp_frame_decoder.cpp
+    renderer/src/map_generation_assembler.cpp
     game_hooks/src/map_view_config.cpp
     game_hooks/src/map_view_state.cpp
     input/src/hud_inverse_mapper.cpp
@@ -95,19 +104,23 @@ target_include_directories(aoe2_interfaces PUBLIC
     gpu/include
     tests/cpp
 )
+option(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS "Enable experimental native map/UI renderer in place of GS presentation" OFF)
 if(NINTENDO_SWITCH)
     target_include_directories(aoe2_interfaces PUBLIC /opt/devkitpro/portlibs/switch/include)
     target_link_libraries(aoe2_interfaces PUBLIC EGL GLESv2)
 else()
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
-        pkg_check_modules(EGL QUIET egl)
-        pkg_check_modules(GLESv2 QUIET glesv2)
+        pkg_check_modules(EGL QUIET IMPORTED_TARGET egl)
+        pkg_check_modules(GLESv2 QUIET IMPORTED_TARGET glesv2)
         if(EGL_FOUND AND GLESv2_FOUND)
-            target_compile_definitions(aoe2_interfaces PUBLIC AOE2_HAS_GLES)
-            target_include_directories(aoe2_interfaces PUBLIC ${EGL_INCLUDE_DIRS} ${GLESv2_INCLUDE_DIRS})
-            target_link_libraries(aoe2_interfaces PUBLIC ${EGL_LIBRARIES} ${GLESv2_LIBRARIES})
+            target_compile_definitions(aoe2_interfaces PUBLIC AOE2_HAS_GLES=1)
+            target_link_libraries(aoe2_interfaces PUBLIC PkgConfig::EGL PkgConfig::GLESv2)
         endif()
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND AOE2_EXPERIMENTAL_NATIVE_GRAPHICS
+            AND NOT (EGL_FOUND AND GLESv2_FOUND))
+        message(FATAL_ERROR "Experimental native graphics on Linux requires pkg-config modules egl and glesv2")
     endif()
 endif()
 
@@ -150,7 +163,6 @@ option(AOE2_BUILD_GAME "Build the playable recompiled game runner (aoe2_game)" O
 option(AOE2_ENABLE_HD_ASSETS "Enable optional HD asset loader initialization" OFF)
 option(AOE2_MODULAR_OVERLAYS "Build overlays as separate loadable payloads/modules instead of monolithic linking" OFF)
 option(AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT "Enable experimental expanded map viewport hooks" OFF)
-option(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS "Enable experimental native map/UI renderer in place of GS presentation" OFF)
 if(NINTENDO_SWITCH)
     set(AOE2_MODULAR_OVERLAYS ON CACHE BOOL "Build modular overlays on Switch" FORCE)
 endif()
@@ -173,6 +185,22 @@ add_executable(aoe2_input_tests
 target_link_libraries(aoe2_input_tests PRIVATE aoe2_interfaces)
 add_test(NAME input_tests COMMAND aoe2_input_tests)
 
+add_executable(aoe2_presented_signal_tests tests/cpp/presented_signal_tests.cpp)
+target_include_directories(aoe2_presented_signal_tests PRIVATE game_hooks/include)
+add_test(NAME presented_signal COMMAND aoe2_presented_signal_tests)
+
+add_executable(aoe2_skip_pass_policy_tests tests/cpp/skip_pass_policy_tests.cpp)
+target_include_directories(aoe2_skip_pass_policy_tests PRIVATE game_hooks/include)
+add_test(NAME skip_pass_policy COMMAND aoe2_skip_pass_policy_tests)
+
+add_executable(aoe2_map_gpu_bookkeeping_tests tests/cpp/map_gpu_bookkeeping_tests.cpp)
+target_include_directories(aoe2_map_gpu_bookkeeping_tests PRIVATE game_hooks/include)
+add_test(NAME map_gpu_bookkeeping COMMAND aoe2_map_gpu_bookkeeping_tests)
+
+add_executable(aoe2_map_palette_normalizer_tests tests/cpp/map_palette_normalizer_tests.cpp)
+target_include_directories(aoe2_map_palette_normalizer_tests PRIVATE game_hooks/include)
+add_test(NAME map_palette_normalizer COMMAND aoe2_map_palette_normalizer_tests)
+
 add_executable(aoe2_guest_memory_tests tests/cpp/guest_memory_tests.cpp)
 target_link_libraries(aoe2_guest_memory_tests PRIVATE aoe2_interfaces)
 add_test(NAME guest_memory COMMAND aoe2_guest_memory_tests)
@@ -186,6 +214,41 @@ add_test(NAME presentation_transform COMMAND aoe2_presentation_transform_tests)
 add_executable(aoe2_shape_trace_model_tests tests/cpp/shape_trace_model_tests.cpp)
 target_include_directories(aoe2_shape_trace_model_tests PRIVATE game_hooks/src)
 add_test(NAME shape_trace_model COMMAND aoe2_shape_trace_model_tests)
+
+# The guest ABI fixture uses the same PS2Recomp x86 register definitions as the PC game.
+set(AOE2_TRACE_RUNTIME_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/include")
+if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"
+   AND EXISTS "${AOE2_TRACE_RUNTIME_INCLUDE}/ps2_runtime.h")
+    add_executable(aoe2_ui_coverage_trace_tests tests/cpp/ui_coverage_trace_tests.cpp)
+    target_include_directories(aoe2_ui_coverage_trace_tests PRIVATE game_hooks/src "${AOE2_TRACE_RUNTIME_INCLUDE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xIOP/include")
+    if(NOT MSVC)
+        target_compile_options(aoe2_ui_coverage_trace_tests PRIVATE -msse4.1)
+    endif()
+    add_executable(aoe2_ui_gpu_capture_tests
+        tests/cpp/ui_gpu_capture_tests.cpp game_hooks/src/ui_gpu_capture.cpp)
+    target_include_directories(aoe2_ui_gpu_capture_tests PRIVATE game_hooks/src "${AOE2_TRACE_RUNTIME_INCLUDE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/PS2Recomp/ps2xIOP/include")
+    target_link_libraries(aoe2_ui_gpu_capture_tests PRIVATE aoe2_interfaces)
+    if(NOT MSVC)
+        target_compile_options(aoe2_ui_gpu_capture_tests PRIVATE -msse4.1)
+    endif()
+    add_test(NAME ui_gpu_capture COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=1
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> on)
+    add_test(NAME ui_gpu_capture_present COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=1
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> present)
+    set_tests_properties(ui_gpu_capture_present PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME ui_gpu_capture_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_GPU_UI
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> off)
+    add_test(NAME ui_gpu_capture_explicit_off COMMAND ${CMAKE_COMMAND} -E env AOE2_GPU_UI=0
+             $<TARGET_FILE:aoe2_ui_gpu_capture_tests> off)
+    add_test(NAME ui_coverage_trace COMMAND ${CMAKE_COMMAND} -E env AOE2_UI_COVERAGE_TRACE=1
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> on)
+    add_test(NAME ui_coverage_trace_default_off COMMAND ${CMAKE_COMMAND} -E env --unset=AOE2_UI_COVERAGE_TRACE
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> off)
+    add_test(NAME ui_coverage_trace_explicit_off COMMAND ${CMAKE_COMMAND} -E env AOE2_UI_COVERAGE_TRACE=0
+             $<TARGET_FILE:aoe2_ui_coverage_trace_tests> off)
+endif()
 
 # PS2 "4.2k" shape container: frame table reader
 add_executable(aoe2_slp4k_reader_tests tests/cpp/slp4k_reader_tests.cpp)
@@ -411,6 +474,25 @@ add_executable(aoe2_gles_renderer_tests tests/cpp/gles_renderer_tests.cpp)
 target_link_libraries(aoe2_gles_renderer_tests PRIVATE aoe2_interfaces)
 add_test(NAME gles_renderer COMMAND aoe2_gles_renderer_tests)
 
+# Ordered map draw commands and the reference rasterizer the GPU path must match
+add_executable(aoe2_map_draw_list_tests tests/cpp/map_draw_list_tests.cpp)
+target_link_libraries(aoe2_map_draw_list_tests PRIVATE aoe2_interfaces)
+add_test(NAME map_draw_list COMMAND aoe2_map_draw_list_tests)
+add_executable(aoe2_gles_map_composer_tests tests/cpp/gles_map_composer_tests.cpp)
+target_link_libraries(aoe2_gles_map_composer_tests PRIVATE aoe2_interfaces)
+add_test(NAME gles_map_composer COMMAND aoe2_gles_map_composer_tests)
+set_tests_properties(gles_map_composer PROPERTIES SKIP_RETURN_CODE 77)
+add_executable(aoe2_gles_map_renderer_tests tests/cpp/gles_map_renderer_tests.cpp)
+target_link_libraries(aoe2_gles_map_renderer_tests PRIVATE aoe2_interfaces)
+add_test(NAME gles_map_renderer COMMAND aoe2_gles_map_renderer_tests)
+set_tests_properties(gles_map_renderer PROPERTIES SKIP_RETURN_CODE 77)
+add_executable(aoe2_slp_frame_decoder_tests tests/cpp/slp_frame_decoder_tests.cpp)
+target_link_libraries(aoe2_slp_frame_decoder_tests PRIVATE aoe2_interfaces)
+add_test(NAME slp_frame_decoder COMMAND aoe2_slp_frame_decoder_tests)
+add_executable(aoe2_map_generation_assembler_tests tests/cpp/map_generation_assembler_tests.cpp)
+target_link_libraries(aoe2_map_generation_assembler_tests PRIVATE aoe2_interfaces)
+add_test(NAME map_generation_assembler COMMAND aoe2_map_generation_assembler_tests)
+
 add_executable(aoe2_asset_resolver_tests tests/cpp/asset_resolver_tests.cpp)
 target_link_libraries(aoe2_asset_resolver_tests PRIVATE aoe2_interfaces)
 add_test(NAME asset_resolver COMMAND aoe2_asset_resolver_tests)
@@ -427,4 +509,21 @@ endif()
 option(AOE2_BUILD_HD_RUNTIME_TESTS "Compare HD runtime handlers with owned generated originals" OFF)
 if(AOE2_BUILD_HD_RUNTIME_TESTS)
     include(cmake/Aoe2HdTests.cmake)
+endif()
+
+if(NOT NINTENDO_SWITCH AND NOT ANDROID)
+    add_executable(aoe2_ui_draw_list_tests
+        tests/cpp/ui_draw_list_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
+    target_link_libraries(aoe2_ui_draw_list_tests PRIVATE aoe2_interfaces)
+    add_test(NAME ui_draw_list COMMAND aoe2_ui_draw_list_tests)
+endif()
+
+if(NOT NINTENDO_SWITCH AND NOT ANDROID)
+    add_executable(aoe2_gles_ui_renderer_tests
+        tests/cpp/gles_ui_renderer_tests.cpp tests/cpp/ui_reference_rasterizer.cpp)
+    target_link_libraries(aoe2_gles_ui_renderer_tests PRIVATE aoe2_interfaces)
+    add_test(NAME gles_ui_renderer COMMAND aoe2_gles_ui_renderer_tests)
+    add_test(NAME gles_ui_renderer_es2 COMMAND aoe2_gles_ui_renderer_tests --gles2)
+    set_tests_properties(gles_ui_renderer gles_ui_renderer_es2 PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(gles_ui_renderer_es2 PROPERTIES ENVIRONMENT "MESA_GLES_VERSION_OVERRIDE=2.0")
 endif()

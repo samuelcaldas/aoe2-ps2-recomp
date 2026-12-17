@@ -169,6 +169,13 @@ if(AOE2_BUILD_GAME)
         game_hooks/src/kcet_mc_module.cpp
         game_hooks/src/kcet_hd_module.cpp
         game_hooks/src/kcet_gpu_module.cpp
+        game_hooks/src/aoe2_shape_trace.cpp
+        game_hooks/src/map_draw_capture.cpp
+        game_hooks/src/map_gpu_capture.cpp
+        game_hooks/src/ui_gpu_capture.cpp
+        game_hooks/src/map_gpu_present.cpp
+        game_hooks/src/map_gpu_skip_gs.cpp
+        game_hooks/src/map_shadow_generation.cpp
         game_hooks/src/entry_point_hook.cpp
     )
     if(AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT OR AOE2_EXPERIMENTAL_NATIVE_GRAPHICS)
@@ -193,10 +200,12 @@ if(AOE2_BUILD_GAME)
         target_sources(aoe2_game PRIVATE platform/desktop/src/udp_transport.cpp)
     endif()
     if(AOE2_RUNTIME_DIAGNOSTICS)
-        target_sources(aoe2_game PRIVATE game_hooks/src/aoe2_diagnostics.cpp game_hooks/src/aoe2_call_trace.cpp
-            game_hooks/src/aoe2_shape_trace.cpp)
+        target_sources(aoe2_game PRIVATE game_hooks/src/aoe2_diagnostics.cpp game_hooks/src/aoe2_call_trace.cpp)
+        set_source_files_properties(game_hooks/src/aoe2_shape_trace.cpp PROPERTIES
+            COMPILE_DEFINITIONS AOE2_LEGACY_SHAPE_TRACE=1)
     endif()
     if(NINTENDO_SWITCH)
+        target_compile_definitions(aoe2_game PRIVATE AOE2_HAS_GLES=1)
         target_sources(aoe2_game PRIVATE platform/switch/src/switch_compat.c platform/switch/src/switch_early.cpp)
     endif()
     target_link_libraries(aoe2_game PRIVATE aoe2_interfaces)

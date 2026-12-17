@@ -1,5 +1,8 @@
 // Observation owns snapshot bytes; guest execution must be stopped for teardown.
 #include "map_view_observation_private.hpp"
+#include "map_gpu_strict.hpp"
+#include <aoe2/game_hooks/map_gpu_capture.hpp>
+#include <aoe2/game_hooks/map_palette_normalizer.hpp>
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -40,7 +43,10 @@ uint64_t Hash(const uint8_t* bytes, size_t size) {
 void Validate(PS2Runtime& runtime, State& state) {
     if (state.lease && !runtime.validateMapArena(&state, state.lease.generation)) {
         state.relocation.clear();
-        { std::lock_guard lock(mutex); state.snapshot.reset(); state.composed_layout.reset(); }
+        std::lock_guard lock(mutex);
+        state.map_active = false;
+        state.snapshot.reset();
+        state.composed_layout.reset();
         throw std::runtime_error("map view arena invalidated; reinstall at a guest safe point");
     }
 }
@@ -128,7 +134,7 @@ void ObservePalette(uint8_t* ram, R5900Context* ctx, State& state, const Relocat
     const uint32_t source = ResolvePaletteSource(ram, palette_slot);
     std::memcpy(state.last_palette.data(), Bytes(ram, source, 1024), 1024);
     state.has_last_palette = true;
-    if (state.snapshot) {
+    if (state.snapshot && !map_gpu::strict_enabled()) {
         std::memcpy(state.snapshot->palette.data(), state.last_palette.data(), 1024);
         state.snapshot->palette_hash = Hash(state.snapshot->palette.data(), 1024);
     }
@@ -198,36 +204,33 @@ void PublishSnapshot(uint8_t* ram, State& state, const Relocation& r, Snapshot s
     const uint32_t pitch = r.layout.pitch ? r.layout.pitch : ((w + 15u) & ~15u);
     const uint32_t upload_rows = (h + 3u) & ~3u;
     const uint32_t upload_bytes = pitch * upload_rows;
-    auto* indices = Bytes(ram, snap.source, upload_bytes);
-    snap.indices.assign(indices, indices+upload_bytes);
+    // GPU frames need only palette + layout; skip the 1.3 MB copy, hash, histogram and logs.
+    const bool palette_only = map_gpu::Enabled() && !FullIndicesRequested();
+    auto* indices = Bytes(ram, snap.source, upload_bytes);  // bounds check even when not copied
+    const bool strict = map_gpu::strict_enabled();
+    if (strict) {
+        snap.strict_draws = map_gpu::StrictDrawList(snap.source, pitch, h);
+        if (snap.strict_draws) {
+            // The guest surface is a validation reference only. Presentation uses GPU draws.
+            snap.strict_reference = std::make_shared<const std::vector<uint8_t>>(indices, indices + size_t(pitch) * h);
+        }
+    } else if (!palette_only) {
+        snap.indices.assign(indices, indices + upload_bytes);
+    }
+    snap.indices_skipped = strict || palette_only;
     if (snap.palette_source) {
         std::memcpy(snap.palette.data(), Bytes(ram, snap.palette_source, 1024), 1024);
     }
-    bool all_zero = true;
-    for (uint8_t b : snap.palette) {
-        if (b != 0) { all_zero = false; break; }
-    }
-    if (all_zero && state.has_last_palette) {
-        std::memcpy(snap.palette.data(), state.last_palette.data(), 1024);
-    } else if (!all_zero) {
-        size_t opaque_count = 0;
-        for (size_t i = 0; i < 256; ++i) {
-            opaque_count += (snap.palette[i * 4 + 3] != 0);
-        }
-        if (opaque_count == 0) {
-            for (size_t i = 0; i < 256; ++i) {
-                if (snap.palette[i * 4 + 0] != 0 || snap.palette[i * 4 + 1] != 0 || snap.palette[i * 4 + 2] != 0) {
-                    snap.palette[i * 4 + 3] = 0x80;
-                }
-            }
-        }
-        std::memcpy(state.last_palette.data(), snap.palette.data(), 1024);
-        state.has_last_palette = true;
-    }
+    NormalizeMapPalette(snap.palette, state.last_palette, state.has_last_palette);
     snap.width = w; snap.height = h; snap.pitch = pitch; snap.upload_rows = upload_rows;
     snap.layout = state.lease ? r.active_layout : renderer::MapViewLayout::ForOutput(w, h == 262 ? 448 : h);
-    snap.indices_hash = Hash(snap.indices.data(), snap.indices.size());
     snap.palette_hash = Hash(snap.palette.data(), snap.palette.size());
+    if (snap.indices_skipped) {
+        std::lock_guard lock(mutex);
+        state.snapshot = std::move(snap);
+        return;
+    }
+    snap.indices_hash = Hash(snap.indices.data(), snap.indices.size());
     size_t nonzero_indices = 0;
     std::array<uint64_t, 256> index_counts{};
     for (uint32_t row = 0; row < h; ++row) {
@@ -303,6 +306,8 @@ void Observe(uint8_t* ram, R5900Context* ctx, PS2Runtime& runtime, State& state,
         ObservePalette(ram, ctx, state, r);
         return;
     }
+    // The outer pass publishes after sealing if this upload is nested inside capture.
+    if (map_gpu::strict_enabled() && map_gpu::StrictCaptureInProgress()) return;
     if (!ValidateViewport(ram, ctx, r)) return;
     const uint32_t target_vp = state.lease ? Word(ram, r.area + 0x40) : getRegU32(ctx, 4);
     RecordSubmission(ram, state, r, target_vp);
@@ -493,7 +498,17 @@ bool HandleHardwareNodeDrawHook(uint8_t* /*ram*/, R5900Context* /*ctx*/,
 
 void RecordMapPanelSubmission(uint8_t* ram, State& state) {
     auto& r = state.relocation;
-    if (!r.base || !r.panel || !r.area) return;
+    if (map_gpu::strict_enabled() && r.panel)
+        r.area = Word(ram, r.panel + 0x1c5c);
+    if (!r.panel || !r.area) return;
+    if (!r.base) {
+        if (map_gpu::strict_enabled()) {
+            const uint32_t viewport = Word(ram, r.area + 0x40);
+            if (viewport && (Word(ram, viewport + 0x98) & 0x800))
+                RecordSubmission(ram, state, r, viewport);
+        }
+        return;
+    }
     if (state.lease) CheckCanaries(ram, state);
 
     Snapshot snap;

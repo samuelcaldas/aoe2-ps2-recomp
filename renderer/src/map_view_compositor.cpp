@@ -74,7 +74,7 @@ struct HudPainter {
     uint32_t output_width;
     aoe2::input::PresentationTransform transform;
 };
-void PaintHudRow(std::vector<uint8_t>& output, const HudPainter& painter, const HudRegion& region, uint32_t row) {
+void PaintHudRow(std::span<uint8_t> output, const HudPainter& painter, const HudRegion& region, uint32_t row) {
     const auto left = static_cast<uint32_t>(region.destination.x);
     const auto top = static_cast<uint32_t>(region.destination.y);
     const float logical_y = region.guest_source.y + row * region.guest_source.height / region.destination.height;
@@ -86,11 +86,11 @@ void PaintHudRow(std::vector<uint8_t>& output, const HudPainter& painter, const 
         std::memcpy(output.data() + target, painter.legacy.pixels.data() + source, 4);
     }
 }
-void PaintHudRegion(std::vector<uint8_t>& output, const HudPainter& painter, const HudRegion& region) {
+void PaintHudRegion(std::span<uint8_t> output, const HudPainter& painter, const HudRegion& region) {
     for (uint32_t row = 0; row < region.destination.height; ++row)
         PaintHudRow(output, painter, region, row);
 }
-void PaintHud(std::vector<uint8_t>& output, RgbaFrameView legacy, const MapViewLayout& layout) {
+void PaintHud(std::span<uint8_t> output, RgbaFrameView legacy, const MapViewLayout& layout) {
     const aoe2::input::Extent extent{static_cast<float>(legacy.width), static_cast<float>(legacy.height)};
     const HudPainter painter{legacy, static_cast<uint32_t>(layout.output.width),
         aoe2::input::PresentationTransform::LogicalFillsFrame(extent, extent, {640, 448})};
@@ -175,6 +175,27 @@ bool PaintIndexedLayer(std::span<uint8_t> output, uint32_t outputWidth, uint32_t
                         static_cast<uint32_t>(x1 - x0), palette);
     }
     return true;
+}
+
+std::vector<RowRange> PaintHudOverlay(std::span<uint8_t> output, RgbaFrameView legacy, const MapViewLayout& layout) noexcept {
+    if (!ValidateLegacyNoThrow(legacy)) return {};
+    const auto width = static_cast<uint32_t>(layout.output.width);
+    const auto height = static_cast<uint32_t>(layout.output.height);
+    if (width < 640 || width > 1920 || height < 448 || height > 1080 || output.size() < uint64_t{width} * height * 4)
+        return {};
+    try {
+        std::vector<RowRange> bands;
+        for (const auto& region : layout.hud.regions()) {
+            const auto top = static_cast<uint32_t>(region.destination.y);
+            const auto rows = static_cast<uint32_t>(region.destination.height);
+            if (top + rows > height) return {};
+            bands.push_back({top, rows});
+        }
+        PaintHud(output, legacy, layout);
+        return bands;
+    } catch (...) {
+        return {};
+    }
 }
 
 std::optional<ComposedMapFrame> MapViewCompositor::TryCompose(RgbaFrameView legacy, const MapFrameSnapshot& snapshot) noexcept {

@@ -16,14 +16,24 @@ SUPPORT = r'''
 #pragma once
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 inline bool mc_enabled = false;
 struct R5900Context { uint32_t pc = 0; };
 inline uint32_t getRegU32(R5900Context*, int) { return 0; }
 inline void setReturnS32(R5900Context*, int32_t) {}
 class PS2Runtime {
 public:
+    struct IoPaths {
+        std::filesystem::path elfDirectory;
+        std::filesystem::path mcRoot;
+    };
     using RecompiledFunction = void (*)(uint8_t*, R5900Context*, PS2Runtime*);
+    inline static IoPaths paths;
+    static const IoPaths& getIoPaths() { return paths; }
     int queries = 0;
     std::set<uint32_t> replaced;
     bool hasFunction(uint32_t) { ++queries; return true; }
@@ -33,6 +43,9 @@ public:
 namespace aoe2::game_hooks::native_input {
 struct Switches { bool Enabled(const char*) const { return mc_enabled; } };
 inline Switches ReadSwitches() { return {}; }
+}
+namespace RuntimeSettings {
+inline std::optional<std::string> Get(std::string_view) { return std::nullopt; }
 }
 '''
 
@@ -44,9 +57,10 @@ HARNESS = r'''
 void Check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
-int main(int argc, char**) {
+int main(int argc, char** argv) {
     try {
         PS2Runtime runtime;
+        PS2Runtime::paths.elfDirectory = std::filesystem::path(argv[0]).parent_path();
         mc_enabled = argc > 1;
         std::ostringstream output;
         auto* previous = std::cout.rdbuf(output.rdbuf());
@@ -82,7 +96,7 @@ class TestNativeMcInstaller(unittest.TestCase):
                 shutil.copyfile(ROOT / "game_hooks/src" / name, staging / name)
             (staging / "support.hpp").write_text(SUPPORT)
             for name in ("game_overrides.h", "native_input_module_support.hpp",
-                         "ps2_runtime.h"):
+                         "ps2_runtime.h", "runtime/runtime_settings.h"):
                 header = staging / name
                 header.parent.mkdir(parents=True, exist_ok=True)
                 header.write_text('#include "support.hpp"\n')
