@@ -40,16 +40,18 @@ constexpr uint32_t paletteBase = 0x1f00;
 constexpr uint32_t scratchTexture = 0x28c0;
 constexpr uint32_t menuWidth = 640, menuHeight = 448;
 constexpr uint32_t panelWidth = 528, panelHeight = 297;
+constexpr uint32_t dialogWidth = 352, dialogHeight = 256;
 using aoe2::renderer::MapPalette;
 std::array<std::optional<MapPalette>, 32> menuPalettes;
 std::vector<uint8_t> menuIndices;
 std::vector<uint8_t> menuBackdrop;
+std::vector<uint8_t> menuPanel;
 uint32_t menuIndexWidth = 0;
 uint32_t menuIndexHeight = 0;
 uint64_t menuUploadCall = 0;
 bool menuLayerWritten = false;
 bool menuBackdropDimmed = false;
-bool menuPanelWritten = false;
+bool menuDialogWritten = false;
 constexpr uint64_t menuQuadTraceLimit = 64;
 uint64_t menuFirstQuad = 0;
 
@@ -60,7 +62,7 @@ uint64_t QuadTexture(const R5900Context* ctx) {
 
 void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t call,
                        uint32_t width, uint32_t height, uint32_t format) {
-    if (menuPanelWritten) return;
+    if (menuDialogWritten) return;
     const auto destination = getRegU32(ctx, 5);
     const auto source = getRegU32(ctx, 8);
     const auto x = static_cast<uint16_t>(getRegU32(ctx, 9));
@@ -68,7 +70,8 @@ void ObserveMenuUpload(const uint8_t* ram, const R5900Context* ctx, uint64_t cal
     if (destination == scratchTexture) {
         const bool backdrop = width == menuWidth && height == menuHeight;
         const bool panel = width == panelWidth && height == panelHeight;
-        if (format != 0x13 || (!backdrop && !panel) || x || y ||
+        const bool dialog = width == dialogWidth && height == dialogHeight;
+        if (format != 0x13 || (!backdrop && !panel && !dialog) || x || y ||
             !source || source > PS2_RAM_SIZE - width * height) {
             menuIndices.clear();
             return;
@@ -120,7 +123,7 @@ std::optional<MenuQuadGeometry> ReadMenuQuad(const uint8_t* ram, const R5900Cont
 }
 
 void ComposeObservedMenuLayer(const uint8_t* ram, const R5900Context* ctx, uint64_t call) {
-    if (menuPanelWritten || menuIndices.empty() || getRegU32(ctx, 31) != 0x0025f108) return;
+    if (menuDialogWritten || menuIndices.empty() || getRegU32(ctx, 31) != 0x0025f108) return;
     const uint64_t tex = QuadTexture(ctx);
     const auto texture = static_cast<uint32_t>(tex & 0x3fffu);
     const auto format = static_cast<uint32_t>((tex >> 20) & 0x3fu);
@@ -145,7 +148,7 @@ void ComposeObservedMenuLayer(const uint8_t* ram, const R5900Context* ctx, uint6
     const aoe2::renderer::IndexedLayerView layer{menuIndices, menuIndexWidth, menuIndexHeight, menuIndexWidth};
     if (!left && !top && menuIndexWidth == menuWidth && (rgba == 0x80808080 || rgba == 0x80404040)) {
         const bool dimmed = rgba == 0x80404040;
-        if (menuLayerWritten && menuBackdropDimmed == dimmed) return;
+        if (menuLayerWritten && !dimmed && !menuBackdropDimmed) return;
         auto palette = *menuPalettes[slot];
         if (dimmed) {
             for (auto& color : palette)
@@ -164,11 +167,21 @@ void ComposeObservedMenuLayer(const uint8_t* ram, const R5900Context* ctx, uint6
         std::clog << "[surface-trace] native layer composed upload=" << menuUploadCall
                   << " quad=" << call << " palette_slot=" << slot << '\n';
     } else if (menuLayerWritten && menuBackdropDimmed && menuIndexWidth == panelWidth && rgba == 0x80808080) {
-        auto pixels = menuBackdrop;
-        if (aoe2::renderer::PaintIndexedLayer(pixels, menuWidth, menuHeight, layer, *menuPalettes[slot], left, top) &&
-            WriteMenuPreview("native-menu-panel-640x448.rgba", pixels)) {
-            menuPanelWritten = true;
+        const bool firstPanel = menuPanel.empty();
+        menuPanel = menuBackdrop;
+        if (aoe2::renderer::PaintIndexedLayer(menuPanel, menuWidth, menuHeight, layer, *menuPalettes[slot], left, top) &&
+            firstPanel && WriteMenuPreview("native-menu-panel-640x448.rgba", menuPanel)) {
             std::clog << "[surface-trace] native panel composed upload=" << menuUploadCall
+                      << " quad=" << call << " palette_slot=" << slot << " xy=" << left << ',' << top << '\n';
+        }
+    } else if (!menuPanel.empty() && menuIndexWidth == dialogWidth && rgba == 0x80808080 &&
+               left >= 0 && top >= 0 && right <= static_cast<int32_t>(menuWidth) &&
+               bottom <= static_cast<int32_t>(menuHeight)) {
+        auto pixels = menuPanel;
+        if (aoe2::renderer::PaintIndexedLayer(pixels, menuWidth, menuHeight, layer, *menuPalettes[slot], left, top) &&
+            WriteMenuPreview("native-menu-dialog-640x448.rgba", pixels)) {
+            menuDialogWritten = true;
+            std::clog << "[surface-trace] native dialog composed upload=" << menuUploadCall
                       << " quad=" << call << " palette_slot=" << slot << " xy=" << left << ',' << top << '\n';
         }
     }

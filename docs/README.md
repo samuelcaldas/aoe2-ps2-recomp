@@ -45,6 +45,7 @@ flowchart TD
 9. **[`docs/multiplatform-build-isolation.md`](multiplatform-build-isolation.md)**: Multi-platform build artifact isolation and target switching strategy (Desktop, Nintendo Switch, Android).
 10. **[`docs/sot/high-level-draw-seams.md`](sot/high-level-draw-seams.md)**: Canonical GS-independent rendering contract, evidence and implementation status.
 11. **[`docs/sot/caminho-real-de-desenho-pipeline.md`](sot/caminho-real-de-desenho-pipeline.md)**: End-to-end account of Genie Engine software rasterization, RDRAM playfield output, and the GS/`kt_gpu` presentation path (Portuguese).
+12. **[`docs/switch-hardware-performance.md`](switch-hardware-performance.md)**: Physical Switch log analysis, performance baseline, and measurement procedure.
 
 ---
 

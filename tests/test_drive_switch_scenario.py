@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.drive_switch_scenario import follow_guest_event
+from tools.drive_switch_scenario import follow_guest_event, wait_for_new_player_dialog_exit
 
 
 class TestFollowGuestEvent(unittest.TestCase):
@@ -29,6 +29,19 @@ class TestFollowGuestEvent(unittest.TestCase):
                 log, b"[map-submit]", 10, stop_after_unverified_transition, max_interval_seconds=0
             ))
             self.assertEqual(called, [True])
+
+
+class TestWaitForNewPlayerDialogExit(unittest.TestCase):
+    def test_returns_true_once_dialog_is_replaced(self):
+        states = iter(["new_player_dialog", "black", "select_player_ready"])
+        self.assertTrue(wait_for_new_player_dialog_exit(
+            ":99", 5, poll_interval=0, state_reader=lambda: next(states)
+        ))
+
+    def test_times_out_while_dialog_stays_open(self):
+        self.assertFalse(wait_for_new_player_dialog_exit(
+            ":99", 0.05, poll_interval=0.01, state_reader=lambda: "new_player_dialog"
+        ))
 
 
 if __name__ == "__main__":

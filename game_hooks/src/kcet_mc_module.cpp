@@ -74,7 +74,8 @@ void NativeSceMcGetInfo(uint8_t* rdram, R5900Context* ctx, PS2Runtime*) {
     const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
     const uint32_t type_ptr = getRegU32(ctx, 6);
     const uint32_t free_ptr = getRegU32(ctx, 7);
-    const uint32_t formatted_ptr = getRegU32(ctx, 8); // t0 ($8 in MIPS ABI)
+    // The translated libmc call seam exposes this output pointer in t0.
+    const uint32_t formatted_ptr = getRegU32(ctx, 8);
     aoe2::mc::NativeHostMemoryCard::Instance().SceMcGetInfo(port, slot, type_ptr, free_ptr, formatted_ptr, mem);
     FinishCall(ctx, 0);
 }
@@ -94,8 +95,8 @@ void NativeSceMcGetDir(uint8_t* rdram, R5900Context* ctx, PS2Runtime*) {
     const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
     const std::string path = ReadGuestString(rdram, getRegU32(ctx, 6));
     const uint32_t mode = getRegU32(ctx, 7);
-    const int32_t max_entries = static_cast<int32_t>(getRegU32(ctx, 8)); // t0
-    const uint32_t table_guest_addr = getRegU32(ctx, 9); // t1
+    const int32_t max_entries = static_cast<int32_t>(getRegU32(ctx, 8));
+    const uint32_t table_guest_addr = getRegU32(ctx, 9);
     aoe2::mc::NativeHostMemoryCard::Instance().SceMcGetDir(port, slot, path, mode, max_entries, table_guest_addr, mem);
     FinishCall(ctx, 0);
 }
@@ -172,7 +173,7 @@ void NativeSceMcSetFileInfo(uint8_t* rdram, R5900Context* ctx, PS2Runtime*) {
     const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
     const std::string path = ReadGuestString(rdram, getRegU32(ctx, 6));
     const uint32_t info_guest_addr = getRegU32(ctx, 7);
-    const uint32_t flags = getRegU32(ctx, 8); // t0
+    const uint32_t flags = getRegU32(ctx, 8);
     aoe2::mc::NativeHostMemoryCard::Instance().SceMcSetFileInfo(port, slot, path, info_guest_addr, flags, mem);
     FinishCall(ctx, 0);
 }
@@ -248,6 +249,21 @@ void InstallNativeMc(PS2Runtime& runtime) {
         std::cout << "[aoe2] native libmc: off\n";
         return;
     }
+
+    // The native card model defaults to relative `mc0`/`mc1` directories.
+    // That is the process working directory, which is not necessarily the
+    // configured game storage directory (on Switch it must be beside the ELF
+    // under sdmc:/switch/aoe2). Keep the libmc backend on the same paths used
+    // by the rest of the runtime.
+    const auto& io_paths = PS2Runtime::getIoPaths();
+    const auto mc0_root = io_paths.mcRoot.empty() ? io_paths.elfDirectory / "mc0" : io_paths.mcRoot;
+    const auto mc1_root = mc0_root.parent_path() / "mc1";
+    auto& memory_cards = aoe2::mc::NativeHostMemoryCard::Instance();
+    memory_cards.SetRootDirectory(0, mc0_root);
+    memory_cards.SetRootDirectory(1, mc1_root);
+    std::cout << "[aoe2] native libmc roots: mc0=" << mc0_root.string()
+              << " mc1=" << mc1_root.string() << '\n';
+
     std::size_t installed = 0;
     for (const auto& entry : kEntries) {
         if (!runtime.hasFunction(entry.address)) continue;

@@ -9,6 +9,28 @@ This plan implements the [canonical rendering contract](../sot/high-level-draw-s
 - Build on the current runtime frame owner and presentation context. Use real PS2 art and software map rasterization for the first complete implementation. Do not make HD assets, new fonts, native GPU sprite rendering, or expanded viewport a prerequisite for original-size coverage.
 - Complete the tasks in order. Each task records exact tested revision, platform, configuration, commands, outcomes, visual evidence and known gaps in the appropriate existing checkpoint/SOT. An unavailable seam is a blocker for that content, not permission to fabricate a layout or declare success.
 
+## Switch performance acceptance
+
+The software map provides a visual reference and an intermediate integration
+step. The Switch target requires GPU rasterization of the playfield, including
+terrain and visible sprites, alongside GS-independent presentation.
+
+- Compare baseline and GPU runs using the same build configuration, map setup,
+  camera and input sequence. Record the executable hash and runtime settings.
+- Capture at least 60 seconds of live gameplay with movement and camera scroll.
+  Record the number of distinct, newly presented guest frames over wall time.
+  Count a completed guest frame at most once and track unchanged output
+  separately. Require at least 25 new visible guest frames per second over
+  that interval. Record frame time percentiles and stalls alongside the rate.
+- In the same capture, count GS visual submissions, display latches and
+  readbacks. Require zero on the active native path. Track guest synchronization
+  separately so preserving waits and interrupts does not count as rendering.
+- Record GPU terrain and sprite draw counts and guest CPU map raster calls.
+  Verify that the native path replaces the CPU raster for the covered content.
+  Compare actual frames with the reference for terrain, sprites, fog, HUD and
+  input response. Use Ryujinx to check behavior and repeat the timing capture
+  on the physical Switch to establish console performance.
+
 ## 1. Inventory and frame-boundary proof
 
 **Inputs:** `game_hooks/src/map_view_session.cpp`, `game_hooks/src/map_view_observation.cpp`, runtime presentation and GS call sites, owner decomp, existing navigation/viewport checkpoints.

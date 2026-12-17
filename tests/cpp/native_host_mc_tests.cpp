@@ -67,8 +67,21 @@ void TestSaveAndLoadLifecycle() {
     int32_t sync_res = mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
     Check(sync_res == 1, "SceMcSync returns 1 for pending op");
     Check(mem.Load32(cmd_ptr) == aoe2::mc::kMcCmdGetInfo, "cmd is GetInfo");
-    Check(mem.Load32(res_ptr) == 1, "result is formatted (1)");
+    Check(mem.Load32(res_ptr) == aoe2::mc::kMcResultSucceed, "formatted GetInfo sync succeeds");
     Check(mem.Load32(type_ptr) == aoe2::mc::kMcTypePs2, "type is PS2");
+    Check(mem.Load32(free_ptr) == aoe2::mc::kMcFreeClusters, "formatted card reports free clusters");
+    Check(mem.Load32(fmt_ptr) == aoe2::mc::kMcFormatted, "formatted output indicates formatted card");
+
+    mc.SceMcUnformat(0, 0);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+    mc.SceMcGetInfo(0, 0, type_ptr, free_ptr, fmt_ptr, mem);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+    Check(mem.Load32(res_ptr) == aoe2::mc::kMcResultNoFormat, "unformatted GetInfo reports no format");
+    Check(mem.Load32(free_ptr) == 0, "unformatted card reports no free clusters");
+    Check(mem.Load32(fmt_ptr) == 0, "unformatted output indicates unformatted card");
+
+    mc.SceMcFormat(0, 0);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
 
     // 2. Mkdir BISLPM-65000
     mc.SceMcMkdir(0, 0, "BISLPM-65000");
