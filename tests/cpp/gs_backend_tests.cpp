@@ -117,6 +117,31 @@ void Deko3dMirrorsToDeviceAndShadowStaysAuthoritative()
     CHECK(backend.ReadVram(0, 0, 0, 0, 0) == 0x1234 && backend.ConsumeLocalToHostBytes(nullptr, 0) == 7);
 }
 
+class PresentingGpuDevice final : public NullGsGpuDevice
+{
+public:
+    bool PresentFrame(const GSPresentationRequest &) override { return true; }
+};
+
+void PresentDirectContract()
+{
+    Calls calls;
+    FakeBackend shadowOnly(&calls);
+    CHECK(!shadowOnly.PresentDirect({}));
+    CHECK(calls.presents == 0);
+
+    GSDeko3dBackend notReady(std::make_unique<FakeBackend>(&calls), std::make_unique<NullGsGpuDevice>());
+    CHECK(!notReady.PresentDirect({}));
+    CHECK(calls.presents == 0);
+
+    GSDeko3dBackend presenting(std::make_unique<FakeBackend>(&calls), std::make_unique<PresentingGpuDevice>());
+    CHECK(presenting.PresentDirect({}));
+    CHECK(calls.presents == 0); // no shadow Present and no pixel readback on the direct path
+
+    PresentationFrame frame;
+    CHECK(!frame.presentedOnGpu && !frame);
+}
+
 void GpuDeviceFactoryIsOverridable()
 {
     SetGsGpuDeviceFactory({});
@@ -149,6 +174,7 @@ int main()
     RecorderWithoutInnerIsInert();
     Deko3dMirrorsToDeviceAndShadowStaysAuthoritative();
     GpuDeviceFactoryIsOverridable();
+    PresentDirectContract();
 #if defined(GS_BACKEND_TESTS_WITH_FACTORY)
     FactorySelectsBackendByName();
 #endif
