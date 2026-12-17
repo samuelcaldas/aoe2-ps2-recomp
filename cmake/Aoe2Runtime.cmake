@@ -41,6 +41,49 @@ endif()
 if(AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT)
     target_compile_definitions(ps2_runtime PUBLIC AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=1)
 endif()
+if(AOE2_SWITCH_DEKO3D_GS)
+    target_compile_definitions(ps2_runtime PUBLIC PS2X_GS_DEKO3D=1)
+endif()
+
+# Opt-in GS->deko3d presenter (Switch only). uam compiles one stage per call.
+if(NINTENDO_SWITCH AND AOE2_SWITCH_DEKO3D_GS)
+    find_program(AOE2_UAM_EXECUTABLE uam HINTS "$ENV{DEVKITPRO}/tools/bin" "/opt/devkitpro/tools/bin" REQUIRED)
+    # Shaders go into the RomFS tree packed into the NRO and are read at runtime as romfs:/deko3d/.
+    set(AOE2_DEKO3D_SHADER_DIR "${CMAKE_BINARY_DIR}/romfs_aoe2/deko3d")
+    file(MAKE_DIRECTORY "${AOE2_DEKO3D_SHADER_DIR}")
+    add_custom_command(
+        OUTPUT "${AOE2_DEKO3D_SHADER_DIR}/present_vert.dksh"
+        COMMAND "${AOE2_UAM_EXECUTABLE}" -o "${AOE2_DEKO3D_SHADER_DIR}/present_vert.dksh" -s vert
+                "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/present.vert.glsl"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/present.vert.glsl"
+        COMMENT "uam: present vertex stage")
+    add_custom_command(
+        OUTPUT "${AOE2_DEKO3D_SHADER_DIR}/present_frag.dksh"
+        COMMAND "${AOE2_UAM_EXECUTABLE}" -o "${AOE2_DEKO3D_SHADER_DIR}/present_frag.dksh" -s frag
+                "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/present.frag.glsl"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/present.frag.glsl"
+        COMMENT "uam: present fragment stage")
+    # GS primitive stages (B1): same RomFS route as the presenter.
+    foreach(stage vert frag)
+        set(AOE2_GS_SHADER_OUT "${AOE2_DEKO3D_SHADER_DIR}/gs_prim_${stage}.dksh")
+        add_custom_command(
+            OUTPUT "${AOE2_GS_SHADER_OUT}"
+            COMMAND "${AOE2_UAM_EXECUTABLE}" -o "${AOE2_GS_SHADER_OUT}" -s ${stage}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/gs_prim.${stage}.glsl"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/shaders/gs_prim.${stage}.glsl"
+            COMMENT "uam: GS primitive ${stage} stage")
+    endforeach()
+    add_custom_target(aoe2_deko3d_shaders DEPENDS
+        "${AOE2_DEKO3D_SHADER_DIR}/present_vert.dksh"
+        "${AOE2_DEKO3D_SHADER_DIR}/present_frag.dksh"
+        "${AOE2_DEKO3D_SHADER_DIR}/gs_prim_vert.dksh"
+        "${AOE2_DEKO3D_SHADER_DIR}/gs_prim_frag.dksh")
+    add_dependencies(ps2_runtime aoe2_deko3d_shaders)
+    target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/src/deko3d/deko3d_presenter.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/src/deko3d/gs_deko3d_device.cpp")
+    target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/switch/src")
+    target_link_libraries(ps2_runtime PRIVATE deko3d)
+endif()
 
 if(NINTENDO_SWITCH)
     target_include_directories(ps2_runtime PUBLIC

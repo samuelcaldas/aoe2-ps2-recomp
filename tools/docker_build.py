@@ -220,6 +220,8 @@ def check_preflight(args: argparse.Namespace) -> None:
     ensure_nro_icon(args)
     check_graphics_options(canonical_platform_name(args.platform), args.experimental_expanded_viewport,
                            args.experimental_native_graphics)
+    if args.switch_deko3d and canonical_platform_name(args.platform) != "switch":
+        raise PreflightError("experimental graphics options are available only for Switch")
     if not getattr(args, "dry_run", False):
         ensure_container_clean(container_name_for(args))
 
@@ -292,6 +294,7 @@ def build_script(
     experimental_native_graphics: bool = False,
     build_type: str = "Debug",
     enable_hd_assets: bool = False,
+    switch_deko3d: bool = False,
 ) -> str:
     """Shell script run inside the container, failing on the first error."""
     build_dir = f"{CONTAINER_ROOT}/{spec.build_dir}"
@@ -306,9 +309,10 @@ def build_script(
             "-DAOE2_EXPERIMENTAL_NATIVE_GRAPHICS=" + ("ON" if experimental_native_graphics else "OFF"),
         ]
         if is_switch:
-            graphics_options.append(
-                "-DAOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=" + ("ON" if experimental_expanded_viewport else "OFF")
-            )
+            graphics_options.extend([
+                "-DAOE2_EXPERIMENTAL_EXPANDED_VIEWPORT=" + ("ON" if experimental_expanded_viewport else "OFF"),
+                "-DAOE2_SWITCH_DEKO3D_GS=" + ("ON" if switch_deko3d else "OFF"),
+            ])
         configure_index = next(i for i, command in enumerate(commands) if command.startswith("cmake -S "))
         commands[configure_index] += " " + shlex.join(graphics_options)
     if spec.dockerfile.endswith("android/Dockerfile"):
@@ -350,6 +354,7 @@ def container_run_command(spec: PlatformSpec, args: argparse.Namespace) -> list:
             getattr(args, "experimental_native_graphics", False),
             getattr(args, "build_type", "Release"),
             getattr(args, "enable_hd_assets", False),
+            getattr(args, "switch_deko3d", False),
         ),
     ]
 
@@ -373,6 +378,8 @@ def parse_args(argv: list) -> argparse.Namespace:
                         help="enable AOE2_EXPERIMENTAL_EXPANDED_VIEWPORT (Switch only)")
     parser.add_argument("--experimental-native-graphics", action="store_true",
                         help="enable AOE2_EXPERIMENTAL_NATIVE_GRAPHICS (desktop/pc and Switch)")
+    parser.add_argument("--switch-deko3d", action="store_true",
+                        help="build the opt-in GS->deko3d presenter (AOE2_SWITCH_DEKO3D_GS=ON, Switch only; default OFF)")
     parser.add_argument("--skip-extract", action="store_true", help="do not extract the owned ISO before building")
     parser.add_argument("--dry-run", action="store_true", help="print the docker commands without running them")
     args = parser.parse_args(argv)
