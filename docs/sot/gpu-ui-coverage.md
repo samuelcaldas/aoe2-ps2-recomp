@@ -88,6 +88,24 @@ The native-graphics Debug executable produced 18 non-black captures with standar
 
 The paired `build/s3-worker-observe-driver.log` and `build/s3-worker-strict-driver.log` record capture paths and offsets in the corresponding scenario logs in `build/desktop-validation/`. The parser locates the trace marker anywhere on a line because unrelated diagnostics can write a prefix in the shared log. The measured CLUT writes match the palette packer and its 16×16 transfer destination. These measurements are counts of guest activity during each capture interval. The trace does not establish which producers wrote the visible pixels.
 
+## PC replay with visible menus and dialogs
+
+The standard Release replay reached Main Menu, Options, Single Player and the Random Map lobby. The Start Game attempt left the lobby on screen. The run log, screenshots and byte offsets are in `build/s3-review/live/`. Counts include complete trace records in the indicated half-open intervals. Transition rows end at the named visible screen. The settled Options interval starts after the first capture and ends before the second.
+
+| Visible screen | Log byte interval | Host presents | Guest submits | Viewports | Quads | Indexed-quad builder | Texture uploads | CLUT uploads | Packet fills | Memory fills | Copies at the traced hook |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Select Player after boot | 0–523253 | 449 | 263 | 310 | 300 | 596 | 60 | 8 | 10 | 2 | 0 |
+| New Player confirmation | 1061011–1223175 | 116 | 97 | 97 | 97 | 212 | 18 | 0 | 0 | 0 | 0 |
+| Main Menu transition | 1223175–1769995 | 372 | 270 | 309 | 305 | 728 | 158 | 5 | 4 | 0 | 0 |
+| Settled Options dialog | 2565474–2730536 | 120 | 101 | 101 | 101 | 202 | 0 | 0 | 0 | 0 | 0 |
+| Single Player transition | 4634551–5019044 | 242 | 204 | 204 | 204 | 536 | 125 | 0 | 0 | 0 | 0 |
+| Random Map lobby transition | 5019044–6242107 | 762 | 593 | 630 | 627 | 1,721 | 496 | 5 | 3 | 0 | 0 |
+| Random Map lobby after Start Game | 7507622–7987991 | 487 | 0 | 0 | 0 | 1,218 | 0 | 0 | 0 | 0 | 0 |
+
+The Options interval contained 101 references to an indexed texture and 101 references to a direct-color surface. The palette packer and matching transfer destination and extent distinguish the CLUT uploads from the texture uploads. The boot interval contained two fills at the memory-blit hook. The visible menu and dialog captures establish screen-level correlation with those producer calls. The source of the direct-color surface, unhooked copies and individual pixel ownership remain unresolved.
+
+The retained native-graphics Debug executable reached Main Menu in standard mode. Its strict run produced five black captures with zero maximum RGB values. The latest checkpoint interval, 409144–681239, contained 394 host presents, 153 guest submits, 153 viewports, 153 quads and 308 indexed-quad builder calls. There were zero traced uploads, fills or copies in that interval. The log is `build/desktop-validation/scenario-main-menu-s3-review2-strict.log` and capture offsets are in `build/s3-review2-strict-driver.log`. The Release executable exited before opening a window when launched in strict mode. No GPU-only menu, dialog or HUD pixels were verified.
+
 ## Remaining coverage
 
 | Visible content or producer | Measured coverage |

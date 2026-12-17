@@ -113,7 +113,11 @@ def clean_ryujinx_transient_data(ryu_data: Path) -> None:
             item.unlink(missing_ok=True)
 
 
-def ryujinx_config_setup(config_dir: str, width: int = 1280, height: int = 760) -> list[str]:
+def ryujinx_config_setup(
+    config_dir: str, width: int = 1280, height: int = 760,
+    controller_only: bool = False, pad_keyboard: bool = False,
+    controller_mouse: bool = False,
+) -> list[str]:
     """Configure visible Ryujinx window, keyboard/mouse and the testable pad mapping."""
     return [
         "python3 -c \"",
@@ -132,8 +136,8 @@ def ryujinx_config_setup(config_dir: str, width: int = 1280, height: int = 760) 
         "cfg['show_title_bar'] = True",
         "cfg['show_console'] = True",
         "cfg['enable_file_log'] = True",
-        "cfg['enable_keyboard'] = True",
-        "cfg['enable_mouse'] = True",
+        f"cfg['enable_keyboard'] = {not controller_only or pad_keyboard}",
+        f"cfg['enable_mouse'] = {not controller_only or controller_mouse}",
         f"cfg['window_startup'] = {{'window_size_width': {width}, 'window_size_height': {height}, 'window_position_x': 0, 'window_position_y': 0, 'window_maximized': False}}",
         "for inp in cfg.get('input_config', []):",
         "    if inp.get('player_index') == 'Player1':",
@@ -176,6 +180,9 @@ def emulator_script(
     scenario: str = "smoke",
     build_type: str = "release",
     runtime_settings: tuple = (),
+    controller_only: bool = False,
+    pad_keyboard: bool = False,
+    controller_mouse: bool = False,
 ) -> str:
     """Shell script run inside the container; writes raw evidence for the host to judge."""
     evidence = f"{CONTAINER_ROOT}/{EVIDENCE_DIR}"
@@ -205,7 +212,7 @@ def emulator_script(
                 "RYUJINX_BIN=$(which Ryujinx.Headless.SDL2 2>/dev/null || which Ryujinx 2>/dev/null || true)",
                 'if [ -z "$RYUJINX_BIN" ]; then echo "FATAL: Ryujinx executable not found in PATH" >&2; kill $XVFB_PID; exit 1; fi',
                 f'timeout 2 "$RYUJINX_BIN" --root-data-dir {config_dir} > /dev/null 2>&1 || true',
-                *ryujinx_config_setup(config_dir),
+                *ryujinx_config_setup(config_dir, controller_only=controller_only, pad_keyboard=pad_keyboard, controller_mouse=controller_mouse),
                 f"x11vnc -display {DISPLAY} -nopw -forever -shared -rfbport 5900 > /dev/null 2>&1 &",
                 "VNC_PID=$!",
                 "websockify --web /usr/share/novnc 6080 localhost:5900 > /dev/null 2>&1 &",
@@ -215,7 +222,7 @@ def emulator_script(
                 "echo '================================================================='",
                 f'"$RYUJINX_BIN" --root-data-dir {config_dir} {CONTAINER_ROOT}/{nro} > {evidence}/run.log 2>&1 &',
                 "EMU_PID=$!",
-                f"python3 -u {CONTAINER_ROOT}/tools/drive_switch_scenario.py --mode {mode} --scenario {scenario} --evidence {evidence} --screenshots {shots_dir} --display {DISPLAY} --run-seconds {run_seconds} --build-type {build_type} --speed-factor 1.3 > {evidence}/scenario.log 2>&1 &",
+                f"python3 -u {CONTAINER_ROOT}/tools/drive_switch_scenario.py --mode {mode} --scenario {scenario} --evidence {evidence} --screenshots {shots_dir} --display {DISPLAY} --run-seconds {run_seconds} --build-type {build_type} --speed-factor 1.3 {'--controller-only' if controller_only else ''} {'--pad-keyboard' if pad_keyboard else ''} {'--controller-mouse' if controller_mouse else ''} > {evidence}/scenario.log 2>&1 &",
                 "DRIVER_PID=$!",
                 f"for shot in $(seq 1 {shots}); do sleep {interval}; ",
                 f"ts=$(date +%Y%m%d-%H%M%S); shot_num=$(printf '%03d' \"$shot\"); ",
@@ -277,6 +284,9 @@ def container_command(
     scenario: str = "smoke",
     build_type: str = "release",
     runtime_settings: tuple = (),
+    controller_only: bool = False,
+    pad_keyboard: bool = False,
+    controller_mouse: bool = False,
 ) -> list:
     return [
         "docker",
@@ -312,6 +322,9 @@ def container_command(
             scenario=scenario,
             build_type=build_type,
             runtime_settings=runtime_settings,
+            controller_only=controller_only,
+            pad_keyboard=pad_keyboard,
+            controller_mouse=controller_mouse,
         ),
     ]
 
@@ -384,6 +397,21 @@ def main(argv: list | None = None) -> int:
         help="runtime knob written to runtime.ini on the SD card (repeatable), e.g. AOE2_LOG_FPS=1",
     )
     parser.add_argument(
+        "--controller-only",
+        action="store_true",
+        help="disable Ryujinx USB keyboard/mouse emulation and drive the guest only through the controller mapping",
+    )
+    parser.add_argument(
+        "--pad-keyboard",
+        action="store_true",
+        help="with --controller-only, enable the emulated USB keyboard (mouse remains disabled) for direct game text entry",
+    )
+    parser.add_argument(
+        "--controller-mouse",
+        action="store_true",
+        help="with --controller-only, enable mouse clicks for menus and the on-screen keyboard while keeping controller events observable",
+    )
+    parser.add_argument(
         "--keys",
         type=Path,
         default=REPO_ROOT / PROD_KEYS_DEFAULT,
@@ -403,6 +431,8 @@ def main(argv: list | None = None) -> int:
         "--dry-run", action="store_true", help="print commands without executing them"
     )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.controller_mouse and not args.controller_only:
+        parser.error("--controller-mouse requires --controller-only")
     if args.scenario in REMOVED_SCENARIOS:
         parser.error(f"scenario {args.scenario!r} was removed; {REMOVED_SCENARIOS[args.scenario]}")
     try:
@@ -443,6 +473,9 @@ def main(argv: list | None = None) -> int:
         scenario=args.scenario,
         build_type=args.build_type,
         runtime_settings=tuple(args.runtime_setting),
+        controller_only=args.controller_only,
+        pad_keyboard=args.pad_keyboard,
+        controller_mouse=args.controller_mouse,
     )
     print("+ " + shlex.join(cmd[:10]) + " ...", flush=True)
     print(
