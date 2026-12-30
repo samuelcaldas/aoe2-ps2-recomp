@@ -156,7 +156,6 @@ if(AOE2_BUILD_GAME)
         game_hooks/src/kcet_mouse_overrides.cpp
         game_hooks/src/kcet_keyboard.cpp
         game_hooks/src/kcet_net.cpp
-        game_hooks/src/kcet_sound.cpp
         game_hooks/src/kcet_kernel.cpp
         game_hooks/src/kcet_pad_backend.cpp
         game_hooks/src/kcet_pad.cpp
@@ -252,6 +251,10 @@ if(AOE2_BUILD_GAME)
                 ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs_aoe2")
         endif()
 
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_custom_command(TARGET aoe2_game POST_BUILD
+            COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tools/check_tls_alignment.py" "$<TARGET_FILE:aoe2_game>"
+            VERBATIM)
         if(CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_STRIP)
             add_custom_command(TARGET aoe2_game POST_BUILD
                 COMMAND "${CMAKE_STRIP}" --strip-debug "$<TARGET_FILE:aoe2_game>"

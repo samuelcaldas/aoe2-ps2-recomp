@@ -14,6 +14,29 @@ def build_script_for(spec) -> str:
     return docker_build.build_script(spec, jobs=1)
 
 
+class TestExternalBuildDirectory(unittest.TestCase):
+    def test_plain_directory_needs_no_extra_mount(self):
+        with tempfile.TemporaryDirectory() as root:
+            build = Path(root) / "build"
+            build.mkdir()
+            self.assertEqual(docker_build.external_build_mount(build), [])
+
+    def test_symlinked_directory_is_mounted_at_its_target(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = (Path(root) / "ssd").resolve()
+            target.mkdir()
+            build = Path(root) / "build"
+            build.symlink_to(target)
+            self.assertEqual(docker_build.external_build_mount(build), ["-v", f"{target}:{target}"])
+
+    def test_dangling_symlink_is_an_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            build = Path(root) / "build"
+            build.symlink_to(Path(root) / "missing")
+            with self.assertRaises(FileNotFoundError):
+                docker_build.external_build_mount(build)
+
+
 class TestDockerBuildCommands(unittest.TestCase):
     def setUp(self):
         self.spec = docker_build.PLATFORMS["desktop"]
@@ -29,8 +52,8 @@ class TestDockerBuildCommands(unittest.TestCase):
     def test_run_mounts_repo_and_caps_resources(self):
         command = docker_build.container_run_command(self.spec, self.args)
         self.assertIn(f"{docker_build.REPO_ROOT}:{docker_build.CONTAINER_ROOT}", command)
-        self.assertIn("--memory=18g", command)
-        self.assertIn("--memory-swap=18g", command)
+        self.assertIn(f"--memory={docker_build.MEMORY_LIMIT}", command)
+        self.assertIn(f"--memory-swap={docker_build.MEMORY_LIMIT}", command)
         self.assertIn("--cpus=6", command)
         self.assertIn("LC_ALL=C", command)
         self.assertIn("--rm", command)

@@ -78,6 +78,7 @@ add_library(aoe2_interfaces STATIC
     game_hooks/src/map_view_state.cpp
     input/src/hud_inverse_mapper.cpp
     input/src/map_input_router.cpp
+    platform/switch/src/cpu_clock.cpp
     platform/switch/src/switch_platform.cpp
     platform/switch/src/switch_input.cpp
     runtime/src/guest_memory.cpp

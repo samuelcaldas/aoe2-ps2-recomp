@@ -162,12 +162,10 @@ std::optional<PS2OwnedPresentationFrame> ComposeImpl(const map_view::Snapshot& m
         DiscardTarget(state);
         return std::nullopt;
     }
-    static const auto first_frame = [] {
-        std::clog << "[map-gpu] composed first native GPU frame\n";
-        return true;
-    }();
-    (void)first_frame;
-    return PS2OwnedPresentationFrame{nullptr, width, height, width * 4, state.composer.OutputTexture()};
+    // PS2OwnedPresentationFrame carries host pixels only, so this composition cannot be shown by the runtime.
+    // The GLES GS backend (PS2X_GS_BACKEND=gles) replaces it; see docs/specs/gs-gles-backend/spec.md.
+    LogOnce("the runtime cannot present a composed GPU texture; use PS2X_GS_BACKEND=gles");
+    return std::nullopt;
 }
 
 }  // namespace

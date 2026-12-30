@@ -32,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.classify_diagnostics import RunVerdict, classify_run_log  # noqa: E402
+from tools.docker_build import external_build_mount  # noqa: E402
 from tools.frame_analysis import analyze_frames, run_command  # noqa: E402
 from tools.runtime_settings_file import validate_runtime_settings  # noqa: E402
 
@@ -162,8 +163,8 @@ def ryujinx_config_setup(
 def runtime_settings_commands(settings: tuple, sdcard_dir: str) -> list[str]:
     """Write runtime.ini next to the ELF on the SD card (the guest cannot read host environment variables)."""
     path = f"{sdcard_dir}/runtime.ini"
-    if not settings:
-        return [f"rm -f {path}"]
+    if not any(setting.startswith("AOE2_SWITCH_CPU_MHZ=") for setting in settings):
+        settings = (*settings, "AOE2_SWITCH_CPU_MHZ=0")  # Ryujinx aborts the game on the clock service
     lines = "\\n".join(settings)
     return [f"printf '%b\\n' '{lines}' > {path}"]
 
@@ -310,6 +311,7 @@ def container_command(
         "TZ=America/Sao_Paulo",
         "-v",
         f"{REPO_ROOT}:{CONTAINER_ROOT}",
+        *external_build_mount(),
         "-w",
         CONTAINER_ROOT,
         IMAGE,

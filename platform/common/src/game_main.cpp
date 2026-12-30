@@ -15,6 +15,7 @@ extern "C" void switch_early_terminate(void) noexcept;
 #include "../../game_hooks/src/map_gpu_strict.hpp"
 #if defined(__SWITCH__)
 #include <switch.h>
+#include <aoe2/platform/switch/cpu_clock.hpp>
 #include <aoe2/platform/switch/switch_platform.hpp>
 #endif
 #ifdef _DEBUG
@@ -36,6 +37,13 @@ void use_disc_image(const std::filesystem::path& image) {
     std::cerr << "[main] disc image: " << image.string() << '\n';
 }
 
+#if defined(__SWITCH__)
+void log_memory_use(const char* stage) {
+    const auto line = aoe2::platform::switch_env::DescribeMemoryUse(stage);
+    LogSink::DebugOut(line.c_str(), line.size());
+}
+#endif
+
 void require_supported_presentation() {
     using namespace aoe2::game_hooks::map_gpu;
     if (!strict_requested()) return;
@@ -48,11 +56,13 @@ void require_supported_presentation() {
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
+    log_memory_use("run_game START");
 #endif
     require_supported_presentation();
     PS2Runtime runtime;
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);
+    log_memory_use("PS2Runtime constructed");
 #endif
     aoe2::runtime::Deci2RuntimeSession tty(runtime);
     if (!runtime.initialize(aoe2::platform::game_window_title(path).c_str()))
@@ -75,6 +85,10 @@ void require_supported_presentation() {
     LogSink::DebugOut("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
 #endif
     // ELF loading makes runtime.ini settings available.
+#if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Hold(
+        aoe2::platform::switch_env::CpuClockFromSetting(RuntimeSettings::Get("AOE2_SWITCH_CPU_MHZ")));
+#endif
     require_supported_presentation();
     if (RuntimeSettings::Get("AOE2_GPU_UI") == "1") {
 #if !defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) || !defined(AOE2_HAS_GLES)
@@ -95,6 +109,7 @@ void require_supported_presentation() {
     use_disc_image(image);
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] calling runtime.run()\n", 36);
+    log_memory_use("calling runtime.run()");
 #endif
     runtime.run();
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
@@ -102,6 +117,9 @@ void require_supported_presentation() {
 #endif
     tty.verify_output();
     tty.close();
+#if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Release();
+#endif
 #ifdef _DEBUG
     ps2_log::print_saved_location();
 #endif
@@ -144,6 +162,7 @@ int main(int count, char* arguments[]) {
         std::cerr << "[main] fatal exception: unknown\n";
     }
 #if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Release();
     aoe2::platform::switch_env::SwitchPlatform::Instance().Shutdown();
 #endif
     aoe2::platform::finish_game_process(1);

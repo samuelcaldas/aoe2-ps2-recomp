@@ -83,7 +83,13 @@ Ryujinx launches the Release NRO directly from the build directory. Its persiste
 
 The GS random-map run matched all 85 extracted disc files, the ISO, the layout and the hook map against the local sources by SHA-256. It reached Select Player with `---KB` still visible. The driver classified the card as ready and stopped before opening the name dialog. Entry into gameplay remains unverified.
 
-## Known blocker: boot state and Start Game
+## Start Game (resolved 2026-12-30)
+
+The stall came from the `kcet.sound.query_status` replacement, which never reported the stream as playing. With the
+original sound driver the match loads on PC; see [the results](specs/gs-gles-backend/plan.md). The driver's fixed
+waits still assume the old boot timing. The findings below are kept as history.
+
+## Former blocker: boot state and Start Game
 
 These findings come from runs on 2026-11-08 (PC Release, Xvfb 640x448, label `validation`):
 

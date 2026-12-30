@@ -144,6 +144,9 @@ The guest cannot read host environment variables (the NRO runs inside Ryujinx or
 | `PS2X_GS_THREADS` | rasterizer participants, 1–16 | 2 on Switch |
 | `PS2X_GS_QUEUE_CAPACITY` | diagnostic bound on pending asynchronous GS commands, 32–2048 | 2048 |
 | `AOE2_GAME_CORE` / `AOE2_PRESENT_CORE` / `AOE2_GS_CORE` / `AOE2_RASTER_CORE` | core for the EE, presentation, GS queue and raster workers (0–2) | 1 / 0 / 2 / 0 |
+| `AOE2_SWITCH_CPU_MHZ` | CPU clock held while the game runs, 1020–1785; 0 leaves the system's clock. Use 0 in emulators with a firmware installed: they abort on the clock service | 1785 |
+| `PS2X_SWITCH_GLES` | 1 asks for OpenGL ES instead of desktop GL 4.3 | 0 |
+| `PS2X_GS_GLES_BARRIER` / `PS2X_GS_GLES_FETCH` | 0 stops blending from reading the target in place | 1 / 1 |
 
 With `AOE2_LOG_FPS` enabled, `[present-timing]` reports average and peak milliseconds per presentation cycle for vblank wait, GS readback and frame preparation, overlay painting, GLES upload and swap, and applet processing. For a stall investigation, `PS2X_GS_STATS=1` adds raster-worker timing and `AOE2_THREAD_DUMP=1` records guest thread state.
 
