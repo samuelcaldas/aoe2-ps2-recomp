@@ -1,9 +1,16 @@
 #include "aoe2/platform/switch/switch_platform.hpp"
 
 #include <iostream>
+#include <cstdio>
 
 #if defined(__SWITCH__)
+#include <malloc.h>
 #include <switch.h>
+#endif
+
+#if defined(__SWITCH__)
+extern "C" char* fake_heap_start;
+extern "C" char* fake_heap_end;
 #endif
 
 namespace aoe2::platform::switch_env {
@@ -141,6 +148,25 @@ void SwitchPlatform::SetOperationMode(ConsoleOperationMode mode) {
 
 void SwitchPlatform::RegisterOperationModeCallback(OperationModeCallback callback) {
     mode_callback_ = std::move(callback);
+}
+
+std::string DescribeMemoryUse(const std::string& stage) {
+#if defined(__SWITCH__)
+    uint64_t total = 0;
+    uint64_t used = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    const struct mallinfo heap = mallinfo();
+    constexpr double kMebibyte = 1024.0 * 1024.0;
+    char line[256];
+    std::snprintf(
+        line, sizeof(line), "[switch-memory] %s: process %.0f/%.0f MiB, heap size %.0f MiB, claimed %.0f, in use %.0f\n", stage.c_str(),
+        used / kMebibyte, total / kMebibyte, (fake_heap_end - fake_heap_start) / kMebibyte,
+        static_cast<size_t>(heap.arena) / kMebibyte, static_cast<size_t>(heap.uordblks) / kMebibyte);
+    return line;
+#else
+    return stage;
+#endif
 }
 
 } // namespace aoe2::platform::switch_env

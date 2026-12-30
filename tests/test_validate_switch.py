@@ -115,6 +115,14 @@ class TestSwitchValidationScript(unittest.TestCase):
     def test_screenshot_dir_points_to_switch_subfolder(self):
         self.assertEqual(validation.SCREENSHOT_DIR, ".playwright-mcp/switch")
 
+    def test_container_mounts_the_external_build_directory(self):
+        mount = ["-v", "/fast/build:/fast/build"]
+        with patch.object(validation, "external_build_mount", return_value=mount):
+            command = validation.container_command(run_seconds=60)
+        position = command.index("/fast/build:/fast/build")
+        self.assertEqual(command[position - 1], "-v")
+        self.assertLess(position, command.index(validation.IMAGE))
+
     def test_container_command_options(self):
         command = validation.container_command(
             run_seconds=60,

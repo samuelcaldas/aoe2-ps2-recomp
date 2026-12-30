@@ -36,6 +36,13 @@ void use_disc_image(const std::filesystem::path& image) {
     std::cerr << "[main] disc image: " << image.string() << '\n';
 }
 
+#if defined(__SWITCH__)
+void log_memory_use(const char* stage) {
+    const auto line = aoe2::platform::switch_env::DescribeMemoryUse(stage);
+    LogSink::DebugOut(line.c_str(), line.size());
+}
+#endif
+
 void require_supported_presentation() {
     using namespace aoe2::game_hooks::map_gpu;
     if (!strict_requested()) return;
@@ -48,11 +55,13 @@ void require_supported_presentation() {
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
+    log_memory_use("run_game START");
 #endif
     require_supported_presentation();
     PS2Runtime runtime;
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] PS2Runtime constructed\n", 37);
+    log_memory_use("PS2Runtime constructed");
 #endif
     aoe2::runtime::Deci2RuntimeSession tty(runtime);
     if (!runtime.initialize(aoe2::platform::game_window_title(path).c_str()))
@@ -95,6 +104,7 @@ void require_supported_presentation() {
     use_disc_image(image);
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] calling runtime.run()\n", 36);
+    log_memory_use("calling runtime.run()");
 #endif
     runtime.run();
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)

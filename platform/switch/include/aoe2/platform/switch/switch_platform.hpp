@@ -25,6 +25,9 @@ struct SwitchMemoryStatus {
     uint64_t available_memory_bytes{0};
 };
 
+// One log line with process memory (kernel view) and heap use, so an exhausted heap can be told from a driver fault.
+std::string DescribeMemoryUse(const std::string& stage);
+
 class SwitchPlatform {
 public:
     static SwitchPlatform& Instance();

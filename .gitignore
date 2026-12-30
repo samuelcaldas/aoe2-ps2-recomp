@@ -45,7 +45,8 @@ analysis/exploratory_fallback/
 *.gzf
 *.rep/
 
-# Test outputs
+# Script and test outputs
+outputs/
 Testing/
 
 recomp/generated/

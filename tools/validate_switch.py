@@ -32,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.classify_diagnostics import RunVerdict, classify_run_log  # noqa: E402
+from tools.docker_build import external_build_mount  # noqa: E402
 from tools.frame_analysis import analyze_frames, run_command  # noqa: E402
 from tools.runtime_settings_file import validate_runtime_settings  # noqa: E402
 
@@ -310,6 +311,7 @@ def container_command(
         "TZ=America/Sao_Paulo",
         "-v",
         f"{REPO_ROOT}:{CONTAINER_ROOT}",
+        *external_build_mount(),
         "-w",
         CONTAINER_ROOT,
         IMAGE,
