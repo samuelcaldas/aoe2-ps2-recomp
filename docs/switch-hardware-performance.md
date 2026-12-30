@@ -6,7 +6,7 @@
 
 As capturas abaixo são anteriores ao renderizador na GPU e servem de referência para comparar: o rasterizador por software limitava o console a menos de 9 quadros novos por segundo. O renderizador atual, as medições no PC e no emulador e o que falta estão em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md). **Ainda não há medição desta versão no console.**
 
-Para medir, use `AOE2_LOG_FPS=1` em `runtime.ini` e leia as linhas `[gs-gles]` do log em `sdmc:/switch/aoe2/logs`:
+Para medir, use `AOE2_LOG_FPS=1` em `runtime.ini` (`AOE2_OVERLAY=1` mostra as taxas na tela) e leia as linhas `[gs-gles]` do log em `sdmc:/switch/aoe2/logs`:
 
 | Campo | Esperado |
 | --- | --- |

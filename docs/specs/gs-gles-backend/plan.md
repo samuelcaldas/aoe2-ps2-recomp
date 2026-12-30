@@ -48,10 +48,12 @@ Costs outside the renderer that the same runs exposed:
   iteration went through the dispatcher. The generator now resumes it in the function that contains it. Boot to the
   first menu fell from 37 s to about 7 s.
 - Generated code is compiled at `-O1`, where each load and store called two helpers and tested five address ranges.
-  RAM is now one compare and one access: 747 to 472 million instructions per second for the game thread in a match.
+  RAM is now one compare and one access. DMA chains also reuse their buffers. The game thread went from 747 to 422
+  million instructions per second in a match.
 
-With all of it the match shows 30-34 new guest frames per second at 50 vblanks on PC, even on the software GL driver,
-and the game thread uses about 10% of one PC core.
+With all of it, 81 s of a match with scrolling and selection on PC averaged 32.0 new guest frames per second at 49.9
+vblanks, on the software GL driver (2026-12-30). One of the 81 seconds was below 25 (20.9). No readbacks, no CPU
+primitives. The game thread uses about 8% of one PC core.
 
 ## Results (Switch build in Ryujinx, 2026-12-30)
 
@@ -59,7 +61,7 @@ Menus hold 50 new guest frames per second. A Random Map match loads and renders 
 primitives, at 19 new frames per second on average over 60 s (11-24), with the guest at its full 50 vblanks. That figure is not a prediction for the console: the emulator runs the GPU
 in software and translates the game thread, which was its bottleneck. **No version of this has run on a Switch.**
 
-At 472 million instructions per second the game thread needs roughly half of a Cortex-A57 core at 1020 MHz if it
+At 422 million instructions per second the game thread needs roughly 40% of a Cortex-A57 core at 1020 MHz if it
 sustains one instruction per cycle. Cache misses can change that, so the game also asks for 1785 MHz
 (`AOE2_SWITCH_CPU_MHZ`).
 
@@ -67,7 +69,7 @@ sustains one instruction per cycle. Cache misses can change that, so the game al
 
 - The terrain is still composed by the game's own code on the CPU and uploaded as one indexed texture per frame.
   Only its display is GPU work, so the rule that the map be rasterized on the GPU is not met.
-- `composePresentationFrame` and the Switch overlay are not drawn on this path.
+- `composePresentationFrame` is not called on this path.
 
 ## Measuring
 
