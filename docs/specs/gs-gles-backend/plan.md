@@ -90,8 +90,8 @@ Each run had its own random map, so the difference between builds is not a trend
 gain here either. With a building selected the emulated GL is the limit: 61 ms per presented frame for about 120 draws
 and 70 texture uploads, against 10 ms or less on PC. With nothing selected it presents 42 times a second, more than the
 game produces, which points to the translated game thread. The emulator runs the GPU in software, so none of this
-predicts the console. **On a real Switch the target of 25 is met with nothing selected and missed with a building
-selected; the fix below has not been measured there yet.**
+predicts the console. **On a real Switch, handheld, the target of 25 is met at the start of a match, with and
+without a building selected ([numbers](../../switch-hardware-performance.md)); large armies and docked mode are untested.**
 
 At 465 million instructions per second the game thread needs roughly half of a Cortex-A57 core at 1020 MHz if it
 sustains one instruction per cycle. That is an estimate from x86 counts; cache misses can change it, so the game also
@@ -107,7 +107,8 @@ memory of their own.
 
 `gs_gles_stream.*` puts the texels into a ring allocated once and draws them into place through a buffer texture. It
 needs GL 3.1 or ES 3.2 and falls back to `glTexSubImage2D`. `tex_updates` and `slow_updates` in the `[gs-gles]` line
-count the updates and those that took the fallback.
+count the updates and those that took the fallback. On the console, the same kind of scene went from 17 to 50 new
+frames per second, with no slow updates.
 
 ## Not done
 

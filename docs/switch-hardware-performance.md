@@ -28,6 +28,16 @@ Em 30 de dezembro de 2026, com o agente USB do nx-devlink ativo e capturas de te
 
 A thread de apresentação saturava com o prédio selecionado. O custo acompanhava o número de atualizações de textura (cerca de 0,25 ms cada), não o de desenhos: no driver do Switch, cada `glTexSubImage2D` a partir da memória aloca, mapeia e libera um buffer. A correção está descrita em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md#texture-updates-on-the-switch-driver).
 
+### Segunda medição, com as texturas atualizadas por um anel
+
+No mesmo dia, em modo portátil e com o mesmo clock, com 150 s sem comandos nem capturas de tela. NRO com SHA-256 `0ca399bf…7139`, log `aoe2-1798660456-0.log`, outra partida de Random Map, câmera parada sobre a cidade.
+
+| Trecho | Segundos | Quadros novos/s: média | Mínimo | `step_ms` médio | `uploads`/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Partida, prédio selecionado | 158 | 50,0 | 48,0 | 7,7 | cerca de 2.550 |
+
+`slow_updates` ficou em 0. Isso cumpre o critério de pelo menos 25 quadros novos por segundo durante 60 s nesse cenário. Ainda sem medição no console: partida longa, exércitos grandes, rolagem com prédio selecionado e modo dock.
+
 Defeito visual em aberto: ao rolar o mapa sobre área inexplorada, a última coluna de pixels à direita guarda restos da imagem anterior, e pontos brancos ficam na borda do minimapa. Falta comparar com o rasterizador da CPU na mesma cena para saber se é o próprio jogo que não redesenha esses pixels.
 
 ### Enviar a build e ler o log sem MTP
