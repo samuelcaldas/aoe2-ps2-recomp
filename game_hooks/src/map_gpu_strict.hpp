@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
-#include <syncstream>
+#include <string>
 
 namespace aoe2::renderer { class MapDrawList; }
 
@@ -38,7 +38,8 @@ inline bool strict_enabled() {
 inline void strict_failure(const char* reason) {
     static std::atomic<uint64_t> failures{0};
     const auto count = failures.fetch_add(1, std::memory_order_relaxed) + 1;
-    std::osyncstream(std::cerr) << "[gpu-strict] FAIL count=" << count << ' ' << reason << '\n';
+    // One write per line keeps lines whole across threads; the Android NDK has no std::osyncstream.
+    std::cerr << "[gpu-strict] FAIL count=" + std::to_string(count) + ' ' + reason + '\n';
 }
 
 // A rejected pass invalidates every older map target until a newer pass seals.
