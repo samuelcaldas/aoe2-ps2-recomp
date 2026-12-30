@@ -21,6 +21,17 @@ This document records the current scaffolding and validation limits for KCET's m
   - `memory_card=off` in the active game, Switch package, emulator SD, and console SD `native_modules.ini` leaves libmc calls on the IOP path. PS2Recomp attaches the raw image at `<MemoryCardRoot>.ps2`; for this game the expected path is `mc0.ps2` beside the `mc0/` directory. `memory_card=on` instead installs 17 host-backed libmc overrides over the `mc0/` and `mc1/` directories, and ignores the raw image. Missing switches default to off. Neither backend's installation alone establishes in-game save/load correctness.
   - Overrides register via `PS2_REGISTER_GAME_OVERRIDE` in `kcet_mc_module.cpp`; changing the configuration requires restarting the game.
 
+## The save module needs the file service
+
+"Save > OK" loads an extra module from the disc by name through Sony's file library, which talks to the IOP
+FILEIO service. The runtime does not serve it, and the library retries the connection forever, so the game
+froze with both memory card settings available. `kcet_fileio_module.cpp` routes the five calls the game makes
+(open, close, read, write, seek) to the runtime's virtual file system. `tests/test_native_fileio.py` checks the
+routing. Saving in the running game still has to be verified with a build that contains this module.
+
+With `memory_card=off` and a blank `mc0.ps2`, the game reports no memory card. A player also has to be saved
+from Player > Save; creating one does not write anything.
+
 ## Observed Parity (2026-10-25)
 
 A historical 30-second differential capture under `AOE2_INPUT_SYNTHETIC=1 AOE2_STATE_SNAPSHOT=1` compared runs configured with `memory_card=off` and `memory_card=on`. That capture predates the current libmc implementation and does not validate it.

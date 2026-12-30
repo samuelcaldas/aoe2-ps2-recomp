@@ -165,6 +165,7 @@ if(AOE2_BUILD_GAME)
         game_hooks/src/kcet_keyboard_module.cpp
         game_hooks/src/kcet_file_module.cpp
         game_hooks/src/kcet_cdvd_module.cpp
+        game_hooks/src/kcet_fileio_module.cpp
         game_hooks/src/kcet_mc_module.cpp
         game_hooks/src/kcet_hd_module.cpp
         game_hooks/src/kcet_gpu_module.cpp
