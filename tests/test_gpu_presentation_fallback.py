@@ -69,7 +69,12 @@ public:
         height = 448;
     }
     void setPresentationCallback(PresentationCallback callback, void*) { presentation_callback = callback; }
+    struct GsRegisters {
+        uint64_t pmode = 0, dispfb1 = 0, dispfb2 = 0;
+    };
     struct Memory {
+        GsRegisters registers;
+        GsRegisters& gs() { return registers; }
         std::vector<uint8_t> bytes = std::vector<uint8_t>(0x2000000);
         uint8_t* getGSVRAM() { return bytes.data(); }
         uint8_t* getRDRAM() { return bytes.data(); }

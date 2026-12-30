@@ -15,6 +15,7 @@ extern "C" void switch_early_terminate(void) noexcept;
 #include "../../game_hooks/src/map_gpu_strict.hpp"
 #if defined(__SWITCH__)
 #include <switch.h>
+#include <aoe2/platform/switch/cpu_clock.hpp>
 #include <aoe2/platform/switch/switch_platform.hpp>
 #endif
 #ifdef _DEBUG
@@ -112,6 +113,9 @@ void require_supported_presentation() {
 #endif
     tty.verify_output();
     tty.close();
+#if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Release();
+#endif
 #ifdef _DEBUG
     ps2_log::print_saved_location();
 #endif
@@ -146,6 +150,10 @@ int main(int count, char* arguments[]) {
                   << " mc1=sdmc:/switch/aoe2/mc1\n";
     }
 #endif
+#if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Hold(
+        aoe2::platform::switch_env::CpuClockFromSetting(RuntimeSettings::Get("AOE2_SWITCH_CPU_MHZ")));
+#endif
     try {
         run_game(aoe2::platform::game_path(count, arguments), aoe2::platform::disc_image_path(count, arguments));
     } catch (const std::exception& error) {
@@ -154,6 +162,7 @@ int main(int count, char* arguments[]) {
         std::cerr << "[main] fatal exception: unknown\n";
     }
 #if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Release();
     aoe2::platform::switch_env::SwitchPlatform::Instance().Shutdown();
 #endif
     aoe2::platform::finish_game_process(1);
