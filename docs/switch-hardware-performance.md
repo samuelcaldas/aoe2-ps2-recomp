@@ -4,18 +4,49 @@
 
 ## Estado em 30 de dezembro de 2026
 
-As capturas abaixo são anteriores ao renderizador na GPU e servem de referência para comparar: o rasterizador por software limitava o console a menos de 9 quadros novos por segundo. O renderizador atual, as medições no PC e no emulador e o que falta estão em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md). **Ainda não há medição desta versão no console.**
+As capturas abaixo são anteriores ao renderizador na GPU e servem de referência para comparar: o rasterizador por software limitava o console a menos de 9 quadros novos por segundo. O renderizador atual, as medições no PC e no emulador e o que falta estão em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md).
 
 Para medir, use `AOE2_LOG_FPS=1` em `runtime.ini` (`AOE2_OVERLAY=1` mostra as taxas na tela) e leia as linhas `[gs-gles]` do log em `sdmc:/switch/aoe2/logs`:
 
 | Campo | Esperado |
 | --- | --- |
 | `flips` | Quadros novos do jogo por segundo. A meta é 25 ou mais por 60 s em partida. |
-| `copies`, `readback`, `cpu_prims` | Próximos de zero. |
+| `copies`, `readback`, `cpu_prims`, `slow_updates` | Próximos de zero. |
 | `vblank` | 50. Abaixo disso, a CPU ou a GPU não acompanha. |
 | `[aoe2-switch] CPU clock ... actual=` | 1785 MHz e `rc=0x0`. |
 
-Chaves de diagnóstico: `AOE2_SWITCH_CPU_MHZ` (0 mantém o clock do sistema), `PS2X_SWITCH_GLES=1`, `PS2X_GS_GLES_BARRIER=0` e `PS2X_GS_BACKEND=cpu`.
+Chaves de diagnóstico: `AOE2_SWITCH_CPU_MHZ` (0 mantém o clock do sistema), `PS2X_SWITCH_GLES=1`, `PS2X_GS_GLES_BARRIER=0`, `PS2X_GS_GLES_STREAM=0` e `PS2X_GS_BACKEND=cpu`.
+
+### Primeira medição do renderizador na GPU no console
+
+Em 30 de dezembro de 2026, com o agente USB do nx-devlink ativo e capturas de tela durante a sessão. NRO com SHA-256 `9f9debda…198c`, log `aoe2-1798648904-0.log`, uma partida de Random Map. O clock pedido de 1785 MHz foi aceito (`rc=0x0`). Do lançamento ao primeiro menu passaram cerca de 10 s.
+
+| Trecho | Segundos | Quadros novos/s: média | Mínimo | `step_ms` médio | `uploads`/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Partida, nada selecionado | 34 | 49,5 | 46,9 | 11,2 | 1.206 |
+| Partida, prédio selecionado | 140 | 16,7 | 3,0 | 42,5 | 2.358 |
+
+A thread de apresentação saturava com o prédio selecionado. O custo acompanhava o número de atualizações de textura (cerca de 0,25 ms cada), não o de desenhos: no driver do Switch, cada `glTexSubImage2D` a partir da memória aloca, mapeia e libera um buffer. A correção está descrita em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md#texture-updates-on-the-switch-driver).
+
+### Segunda medição, com as texturas atualizadas por um anel
+
+No mesmo dia, em modo portátil e com o mesmo clock, com 150 s sem comandos nem capturas de tela. NRO com SHA-256 `0ca399bf…7139`, log `aoe2-1798660456-0.log`, outra partida de Random Map, câmera parada sobre a cidade.
+
+| Trecho | Segundos | Quadros novos/s: média | Mínimo | `step_ms` médio | `uploads`/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Partida, prédio selecionado | 158 | 50,0 | 48,0 | 7,7 | cerca de 2.550 |
+
+`slow_updates` ficou em 0. Isso cumpre o critério de pelo menos 25 quadros novos por segundo durante 60 s nesse cenário. Ainda sem medição no console: partida longa, exércitos grandes, rolagem com prédio selecionado e modo dock.
+
+Defeito visual em aberto: ao rolar o mapa sobre área inexplorada, a última coluna de pixels à direita guarda restos da imagem anterior, e pontos brancos ficam na borda do minimapa. Falta comparar com o rasterizador da CPU na mesma cena para saber se é o próprio jogo que não redesenha esses pixels.
+
+### Enviar a build e ler o log sem MTP
+
+Siga o guia do repositório vizinho nx-devlink, `../nx-devlink/docs/sphaira-ftp.md` (servidor FTP do sphaira). Para este port:
+
+- Pasta remota: `/switch/aoe2`. NRO: `aoe2_game.nro`.
+- Log: o `aoe2-<época>-<n>.log` mais recente em `/switch/aoe2/logs`. Cada lançamento cria um arquivo novo e nenhum é apagado.
+- O FTP só responde com o sphaira na tela, portanto feche o jogo antes de ler o log.
 
 ## Captura de 2 de dezembro de 2026
 

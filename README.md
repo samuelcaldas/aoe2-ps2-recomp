@@ -190,7 +190,7 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
 
    The Release artifact is `build/docker-switch-release/aoe2_game.nro`; Debug uses `build/docker-switch/aoe2_game.nro`, and `RelWithDebInfo` uses `build/docker-switch-relwithdebinfo/aoe2_game.nro`. HD assets can be opted in with `--enable-hd-assets`. Docker uses the `docker-dev` context and the repository's pinned devkitPro image. A successful build only confirms compilation; boot and gameplay still need to be checked on the target.
 
-   The NRO icon (shown in the Homebrew Menu) is derived locally from the owned game's HD executable by `tools/extract_nro_icon.py` into `game/switch/icon.jpg`. That file is git-ignored game art: it is never committed or published, and without it the NRO keeps the default icon. The Switch build runs the extractor automatically unless `--skip-extract` is given.
+   The NRO icon (shown in the Homebrew Menu) is derived locally from the owned game's HD executable by `tools/extract_nro_icon.py` into `game/switch/icon.jpg`. That file is git-ignored game art: it is never committed or published, and without it the NRO keeps the default icon. The Android package uses the same image as its launcher icon. Both builds run the extractor automatically unless `--skip-extract` is given.
 
 4. Install the Release under `sdmc:/switch/aoe2/`. Keep the filenames, capitalization and subdirectories shown below. The standard package uses the owned ISO for sector reads and the extracted tree for file lookups.
 

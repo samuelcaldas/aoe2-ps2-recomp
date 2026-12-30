@@ -14,6 +14,37 @@ def enableHdAssets = (project.findProperty('aoe2EnableHdAssets') ?: 'false').toB
 def aoe2BuildType = (project.findProperty('aoe2BuildType') ?: '').trim().toLowerCase()
 def cxxStagingDir = aoe2BuildType ? "${rootDir}/../../build/android-cxx-${aoe2BuildType}" : "${rootDir}/../../build/android-cxx"
 
+// Launcher icon: the owner's image, the same one the Switch build embeds. It is not in Git, so a task copies it into
+// generated resources; without it the package falls back to the system's default icon.
+def ownerIcon = file("${rootDir}/../../game/switch/icon.jpg")
+
+abstract class LauncherIconTask extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getIcon()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void generate() {
+        def folder = new File(outputDirectory.get().asFile, 'mipmap-xxxhdpi')
+        folder.mkdirs()
+        new File(folder, 'ic_launcher.jpg').bytes = icon.get().asFile.bytes
+    }
+}
+
+if (ownerIcon.exists()) {
+    def launcherIcon = tasks.register('generateLauncherIcon', LauncherIconTask) {
+        icon.set(ownerIcon)
+    }
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            variant.sources.res.addGeneratedSourceDirectory(launcherIcon) { it.outputDirectory }
+        }
+    }
+}
+
 android {
     namespace applicationPackage
     compileSdk 34
@@ -25,6 +56,7 @@ android {
         targetSdk 34
         versionCode 1
         versionName '0.1.0'
+        manifestPlaceholders = [appIcon: ownerIcon.exists() ? '@mipmap/ic_launcher' : '@android:drawable/sym_def_app_icon']
 
         externalNativeBuild {
             cmake {
