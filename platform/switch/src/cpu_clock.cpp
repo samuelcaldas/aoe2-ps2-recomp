@@ -56,7 +56,9 @@ void request(uint32_t hz) {
     // clkrst exists since 8.0.0. Older versions, and emulators without firmware, keep the system's clock:
     // emulators abort the game on services they do not implement.
     if (hosversionBefore(8, 0, 0)) {
-        std::cerr << "[aoe2-switch] CPU clock left to the system: no clkrst service" << std::endl;
+        const uint32_t version = hosversionGet();
+        std::cerr << "[aoe2-switch] CPU clock left to the system: no clkrst service, system version "
+                  << HOSVER_MAJOR(version) << '.' << HOSVER_MINOR(version) << '.' << HOSVER_MICRO(version) << std::endl;
         return;
     }
     uint32_t actual = 0;
