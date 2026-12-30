@@ -33,6 +33,7 @@ GENERATED_DIR = REPO_ROOT / "generated" / "SLES-50282"
 MEMORY_LIMIT = os.environ.get("AOE2_BUILD_MEMORY", "12g")
 EXIT_PREFLIGHT = 2
 DEFAULT_JOBS = 8
+DEFAULT_ANDROID_ABIS = "arm64-v8a,x86_64"
 
 PLATFORM_ALIASES = {
     "pc": "desktop",
@@ -367,7 +368,8 @@ def container_run_command(spec: PlatformSpec, args: argparse.Namespace) -> list:
             getattr(args, "build_type", "Release"),
             getattr(args, "enable_hd_assets", False),
             getattr(args, "switch_deko3d", False),
-        ),
+        ).replace(f"-Paoe2Abis={DEFAULT_ANDROID_ABIS}",
+                  f"-Paoe2Abis={getattr(args, 'android_abis', DEFAULT_ANDROID_ABIS)}"),
     ]
 
 
@@ -392,6 +394,9 @@ def parse_args(argv: list) -> argparse.Namespace:
                         help="enable AOE2_EXPERIMENTAL_NATIVE_GRAPHICS (desktop/pc and Switch)")
     parser.add_argument("--switch-deko3d", action="store_true",
                         help="build the opt-in GS->deko3d presenter (AOE2_SWITCH_DEKO3D_GS=ON, Switch only; default OFF)")
+    parser.add_argument("--android-abis", choices=(DEFAULT_ANDROID_ABIS, "arm64-v8a", "x86_64"),
+                        default=DEFAULT_ANDROID_ABIS,
+                        help="Android architectures; arm64-v8a alone halves the build and is enough for a phone")
     parser.add_argument("--skip-extract", action="store_true", help="do not extract the owned ISO before building")
     parser.add_argument("--dry-run", action="store_true", help="print the docker commands without running them")
     args = parser.parse_args(argv)

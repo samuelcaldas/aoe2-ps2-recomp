@@ -152,7 +152,8 @@ Container build entry points also exist for normal desktop, Android, and Switch 
 
 ```bash
 python3 tools/docker_build.py --platform desktop --jobs 8
-python3 tools/docker_build.py --platform android --jobs 8
+python3 tools/docker_build.py --platform android --jobs 8                               # all architectures
+python3 tools/docker_build.py --platform android --android-abis arm64-v8a # a phone only, half the build
 python3 tools/docker_build.py --platform switch --jobs 8
 ```
 

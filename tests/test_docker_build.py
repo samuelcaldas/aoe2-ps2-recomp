@@ -86,6 +86,14 @@ class TestDockerBuildCommands(unittest.TestCase):
                 cache = (Path(directory) / "CMakeCache.txt").read_text()
                 self.assertIn(f"CMAKE_BUILD_TYPE:STRING={expected}", cache)
 
+    def test_android_can_build_only_the_phone_architecture(self):
+        for extra, expected in (([], "-Paoe2Abis=arm64-v8a,x86_64 "),
+                                (["--android-abis", "arm64-v8a"], "-Paoe2Abis=arm64-v8a ")):
+            with self.subTest(extra=extra):
+                args = docker_build.parse_args(["--platform", "android", *extra])
+                spec = docker_build.select_spec("android", diagnostics=False, build_type=args.build_type)
+                self.assertIn(expected, docker_build.container_run_command(spec, args)[-1])
+
     def test_android_variants_have_isolated_containers_and_build_dirs(self):
         debug_args = docker_build.parse_args(["--platform", "android", "--build-type", "Debug"])
         release_args = docker_build.parse_args(["--platform", "android"])
