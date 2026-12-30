@@ -30,7 +30,7 @@ from tools import extract_disc
 CONTAINER_ROOT = "/src"
 DOCKER_CONTEXT = "docker-dev"
 GENERATED_DIR = REPO_ROOT / "generated" / "SLES-50282"
-MEMORY_LIMIT = "18g"
+MEMORY_LIMIT = os.environ.get("AOE2_BUILD_MEMORY", "12g")
 EXIT_PREFLIGHT = 2
 DEFAULT_JOBS = 8
 
@@ -331,6 +331,17 @@ def build_script(
     return "set -euo pipefail\n" + "\n".join(steps) + "\n"
 
 
+def external_build_mount(build_root: Path = REPO_ROOT / "build") -> list:
+    """Mount flags for a `build` symlink that points at another disk (e.g. an SSD); empty for a plain directory.
+
+    The target is mounted at its own absolute path so the symlink resolves the same way inside the container.
+    """
+    if not build_root.is_symlink():
+        return []
+    target = build_root.resolve(strict=True)
+    return ["-v", f"{target}:{target}"]
+
+
 def container_run_command(spec: PlatformSpec, args: argparse.Namespace) -> list:
     name = container_name_for(args)
     platform = canonical_platform_name(args.platform)
@@ -344,6 +355,7 @@ def container_run_command(spec: PlatformSpec, args: argparse.Namespace) -> list:
         f"--memory={MEMORY_LIMIT}", f"--memory-swap={MEMORY_LIMIT}", f"--cpus={args.jobs}",
         "-e", "LC_ALL=C", "-e", "TZ=America/Sao_Paulo",
         "-v", f"{REPO_ROOT}:{CONTAINER_ROOT}",
+        *external_build_mount(),
         *[flag for device in spec.devices for flag in ("--device", device)],
         "-w", CONTAINER_ROOT,
         spec.image, "bash", "-c", build_script(

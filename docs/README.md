@@ -39,6 +39,7 @@ flowchart TD
 3. **[`docs/switch-target-architecture.md`](switch-target-architecture.md)**: The definitive blueprint for the Nintendo Switch target (Horizon OS services, `appletHook` 720p/1080p scaling, `audren` audio, Title Takeover memory protection, and touch/Joy-Con input).
 4. **[`docs/sot/hd-assets-strategy.md`](sot/hd-assets-strategy.md)**: Canonical Source of Truth for HD Edition 2013 assets, runtime playfield rasterization realities, and the viewport expansion strategy.
 5. **[`docs/adr/0001-kcet-boundary-replacement.md`](adr/0001-kcet-boundary-replacement.md)**: Architectural Decision Record governing the runtime replacement of the game's KCET hardware abstraction layer.
+   Rendering of the GS on the GPU: [`docs/adr/0002-gs-gles-backend.md`](adr/0002-gs-gles-backend.md), specified in [`docs/specs/`](specs/README.md).
 6. **[`docs/sot/prior-art-and-reuse.md`](sot/prior-art-and-reuse.md)**: Provenance, license compatibility, third-party dependency rules, and authorized decompilation reuse permissions.
 7. **[`docs/desktop-runtime-probe.md`](desktop-runtime-probe.md)**: Desktop Linux bring-up probe results, runtime initialization, and dynamic overlay milestones.
 8. **[`docs/ghidra-ps2recomp-workflow.md`](ghidra-ps2recomp-workflow.md)**: Headless Ghidra export, TOML configuration, and PS2Recomp codegen pipeline.

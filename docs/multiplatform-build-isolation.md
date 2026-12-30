@@ -71,6 +71,7 @@ All containerized build and test drivers enforce unique, non-colliding container
 | **View** | Android noVNC View | `aoe2-view-android` | `aoe2-view-android` | `aoe2.platform=android`, `aoe2.role=view` | `-j8` |
 
 ### Concurrency & Cache Guarantees:
+0. **Build Directory on an SSD**: `build` may be a symlink to a directory on a faster disk; `docker_build.py` mounts its target into the container. Object trees are read and written far more than the sources, so this is worth doing when the repository is on a hard disk. `AOE2_BUILD_MEMORY` sets the container memory limit (default `12g`).
 1. **Container Name Isolation**: Running `docker_build.py --platform desktop`, `docker_build.py --platform android`, and `docker_build.py --platform switch` simultaneously spins up distinct Release containers (`aoe2-build-desktop-release`, `aoe2-build-android-release`, `aoe2-build-switch-release`), avoiding Docker daemon name conflicts.
 2. **Build Cache Preservation**:
    - Desktop and Switch preserve intermediate CMake/Ninja `.o` and `.ninja_deps` files under `build/docker-desktop[-<type>]/` and `build/docker-switch[-<type>]/`.
