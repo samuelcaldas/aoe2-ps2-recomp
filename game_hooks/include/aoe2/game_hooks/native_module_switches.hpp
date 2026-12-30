@@ -13,6 +13,8 @@ class NativeModuleSwitches {
 public:
     static NativeModuleSwitches Parse(std::istream& input);
     static NativeModuleSwitches AllOff();
+    // Modules that are on without a configuration: memory_card, because saving only works through it.
+    static NativeModuleSwitches Defaults();
     bool Enabled(std::string_view module) const;
 
 private:

@@ -32,7 +32,7 @@ struct DeviceRole {
 inline NativeModuleSwitches ReadSwitches() {
     const auto path = PS2Runtime::getIoPaths().elfDirectory / "native_modules.ini";
     std::ifstream file(path);
-    if (!file.is_open()) return NativeModuleSwitches::AllOff();
+    if (!file.is_open()) return NativeModuleSwitches::Defaults();
     return NativeModuleSwitches::Parse(file);
 }
 

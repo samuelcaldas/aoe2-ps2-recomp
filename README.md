@@ -205,7 +205,7 @@ This workflow uses a legally owned **PAL PS2 disc** (`SLES-50282`) and a Switch 
    | `disc_layout.json` | Extractor-generated inventory of every disc file, its byte size and its starting sector. |
    | `kcet_hooks.ini` | Generated address map for KCET host hooks. Run `python3 tools/resolve_kcet_hooks.py` after generating the function map and before staging the SD folder. |
 
-   **Optional files and persistent data.** Keep `native_modules.ini` when reproducing a particular module configuration. `map_view.ini` selects the presentation mode and `runtime.ini` supplies runtime settings. The optional HD asset pack goes under `assets/` for HD-enabled builds. The runtime creates `mc0/` and `mc1/` on a writable card. Preserve existing save directories and card images when updating an installation. A fresh install can start with empty cards.
+   **Optional files and persistent data.** Keep `native_modules.ini` when reproducing a particular module configuration. `map_view.ini` selects the presentation mode and `runtime.ini` supplies runtime settings. The optional HD asset pack goes under `assets/` for HD-enabled builds. The runtime creates `mc0/` and `mc1/` on a writable card; players and saved matches are ordinary files in these folders. Preserve existing save directories and card images when updating an installation. A fresh install can start with empty cards.
 
    From the repository root, stage the existing Release build and copy the **inner `switch` directory** to the root of a freshly mounted SD card. Replace the mount point with the actual one.
 

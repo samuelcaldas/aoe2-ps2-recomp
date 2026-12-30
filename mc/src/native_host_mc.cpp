@@ -19,6 +19,17 @@ constexpr uint32_t PS2_FIO_O_APPEND = 0x0100;
 constexpr uint32_t PS2_FIO_O_CREAT  = 0x0200;
 constexpr uint32_t PS2_FIO_O_TRUNC  = 0x0400;
 constexpr uint32_t PS2_FIO_O_EXCL   = 0x0800;
+constexpr uint32_t PS2_FIO_O_ACCESS = 0x0003;
+
+// The access bits are a value, not independent flags: read-write is 3. Creating always starts an empty
+// file; appending instead would leave a damaged save when the player saves again.
+const char* OpenMode(uint32_t flags) {
+    const uint32_t access = flags & PS2_FIO_O_ACCESS;
+    const bool empty = (flags & (PS2_FIO_O_CREAT | PS2_FIO_O_TRUNC)) != 0;
+    if (access == PS2_FIO_O_RDONLY && !empty) return "rb";
+    if (!empty) return "r+b";
+    return access == PS2_FIO_O_RDWR ? "w+b" : "wb";
+}
 
 std::vector<std::string> SplitPath(const std::string& path) {
     std::vector<std::string> parts;
@@ -223,26 +234,7 @@ void NativeHostMemoryCard::SceMcOpen(int32_t port, int32_t slot, const std::stri
         return;
     }
 
-    const char* mode = "rb";
-    if (flags & PS2_FIO_O_WRONLY) {
-        if (create) {
-            mode = (flags & PS2_FIO_O_TRUNC) ? "wb" : "ab";
-        } else {
-            mode = (flags & PS2_FIO_O_TRUNC) ? "wb" : "r+b";
-        }
-    } else if (flags & PS2_FIO_O_RDWR) {
-        if (create) {
-            mode = (flags & PS2_FIO_O_TRUNC) ? "w+b" : "a+b";
-        } else {
-            mode = (flags & PS2_FIO_O_TRUNC) ? "w+b" : "r+b";
-        }
-    }
-
-    FILE* fp = std::fopen(host_path.string().c_str(), mode);
-    if (!fp && create) {
-        fp = std::fopen(host_path.string().c_str(), "w+b");
-    }
-
+    FILE* fp = std::filesystem::is_directory(host_path, ec) ? nullptr : std::fopen(host_path.string().c_str(), OpenMode(flags));
     if (!fp) {
         SetCommandResult(kMcCmdOpen, exists ? kMcResultDeniedPermit : kMcResultNoEntry);
         return;
@@ -380,20 +372,12 @@ void NativeHostMemoryCard::SceMcGetDir(int32_t port, int32_t slot, const std::st
         return;
     }
 
+    // The last component is always the pattern: a plain name matches that entry itself. Only the card's
+    // root has no entry of its own, so it lists its contents.
     const std::string normalized = NormalizeGuestPath(port, path);
-    std::filesystem::path query_path = normalized.size() > 1 ? normalized.substr(1) : "";
-    std::string pattern = "*";
-    std::filesystem::path parent_rel;
-
-    if (!query_path.empty()) {
-        const std::string fname = query_path.filename().string();
-        if (fname.find('*') != std::string::npos || fname.find('?') != std::string::npos) {
-            pattern = fname;
-            parent_rel = query_path.parent_path();
-        } else {
-            parent_rel = query_path;
-        }
-    }
+    const std::filesystem::path query_path = normalized.size() > 1 ? normalized.substr(1) : "*";
+    const std::string pattern = query_path.filename().string();
+    const std::filesystem::path parent_rel = query_path.parent_path();
 
     std::filesystem::path dir_to_scan = ports_[port].root_path;
     if (!parent_rel.empty()) {

@@ -132,6 +132,36 @@ void TestSaveAndLoadLifecycle() {
     Check(row.FileSizeByte == sizeof(payload), "entry size matches");
     Check((row.AttrFile & aoe2::mc::kMcAttrFile) != 0, "is file attribute");
 
+    // A name without a wildcard gives the entry itself, as on the console, not the folder's contents.
+    mc.SceMcGetDir(0, 0, "/BISLPM-65000", 0, 1, table_addr, mem);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+    Check(mem.Load32(res_ptr) == 1, "found the folder by its name");
+    mem.ReadBytes(table_addr, reinterpret_cast<uint8_t*>(&row), sizeof(row));
+    Check(std::strcmp(row.EntryName, "BISLPM-65000") == 0, "exact name returns the folder entry");
+    Check((row.AttrFile & aoe2::mc::kMcAttrSubdir) != 0, "folder attribute");
+    mc.SceMcGetDir(0, 0, "/BISLPM-65000/savedgame.dat", 0, 1, table_addr, mem);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+    Check(mem.Load32(res_ptr) == 1, "found the file by its name");
+
+    // Saving again over an existing file replaces it. The game opens with write and create, without truncate.
+    const auto again_file = test_dir / "BISLPM-65000" / "again.dat";
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        mc.SceMcOpen(0, 0, "BISLPM-65000/again.dat", 0x0202, mem);
+        mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+        const int32_t again_fd = static_cast<int32_t>(mem.Load32(res_ptr));
+        mc.SceMcWrite(again_fd, table_addr, 16, mem);
+        mc.SceMcClose(again_fd);
+    }
+    Check(std::filesystem::file_size(again_file) == 16, "saving again replaces the file");
+
+    // Reading must work on a file the player made read-only, for example a restored copy.
+    std::filesystem::permissions(again_file, std::filesystem::perms::owner_read);
+    mc.SceMcOpen(0, 0, "BISLPM-65000/again.dat", 0x0001, mem);
+    mc.SceMcSync(0, cmd_ptr, res_ptr, mem);
+    Check(static_cast<int32_t>(mem.Load32(res_ptr)) > 0, "a read-only file opens for reading");
+    mc.SceMcClose(static_cast<int32_t>(mem.Load32(res_ptr)));
+    std::filesystem::remove(again_file);
+
     // 7. Read back file
     mc.SceMcOpen(0, 0, "BISLPM-65000/savedgame.dat", 0x0001, mem); // PS2_FIO_O_RDONLY
     mc.SceMcSync(0, cmd_ptr, res_ptr, mem);

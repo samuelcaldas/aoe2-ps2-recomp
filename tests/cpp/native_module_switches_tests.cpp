@@ -29,7 +29,12 @@ void Rejects(std::string_view text) {
 int main() {
     std::istringstream empty;
     auto switches = NativeModuleSwitches::Parse(empty);
-    for (auto module : aoe2::game_hooks::kNativeModuleNames) Check(!switches.Enabled(module), "empty config enables a module");
+    for (auto module : aoe2::game_hooks::kNativeModuleNames)
+        Check(switches.Enabled(module) == (module == "memory_card"), "empty config enables only the memory card folders");
+    switches = NativeModuleSwitches::Defaults();
+    Check(switches.Enabled("memory_card") && !switches.Enabled("kernel"), "defaults match an empty config");
+    std::istringstream raw_card{"memory_card=off\n"};
+    Check(!NativeModuleSwitches::Parse(raw_card).Enabled("memory_card"), "memory_card=off is respected");
     std::istringstream configured{"# c\n\nkernel=on\nnet=off\n"};
     switches = NativeModuleSwitches::Parse(configured);
     Check(switches.Enabled("kernel"), "kernel should be enabled");

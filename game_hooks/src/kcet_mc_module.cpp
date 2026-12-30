@@ -11,6 +11,7 @@
 #include "native_input_module_support.hpp"
 #include <aoe2/mc/native_host_mc.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -246,7 +247,7 @@ const std::array<LibmcEntry, 17> kEntries = {{
 }};
 
 // Opt-in libmc trace (AOE2_MC_TRACE=1 in runtime.ini): one line per native call with the
-// argument registers captured before the handler, v0 after it, and for GetInfo/Sync the
+// argument registers and the path captured before the handler, v0 after it, and for GetInfo/Sync the
 // values written to guest outputs (read only for addresses inside EE RAM).
 constexpr uint32_t kTraceRamBytes = 32u * 1024u * 1024u;
 constexpr unsigned kTraceLineLimit = 200;
@@ -257,6 +258,12 @@ std::string TraceWord(uint8_t* rdram, uint32_t address) {
     uint32_t value;
     std::memcpy(&value, &rdram[address], 4);
     return std::to_string(static_cast<int32_t>(value));
+}
+
+bool TakesPath(const std::string& name) {
+    static constexpr std::array<const char*, 8> kPathCalls = {"sceMcGetDir", "sceMcOpen",  "sceMcMkdir",       "sceMcChdir",
+                                                              "sceMcDelete", "sceMcRename", "sceMcGetEntSpace", "sceMcSetFileInfo"};
+    return std::find(kPathCalls.begin(), kPathCalls.end(), name) != kPathCalls.end();
 }
 
 void TraceOutputs(const std::string& name, uint8_t* rdram, const uint32_t (&args)[6]) {
@@ -272,6 +279,7 @@ void TracedEntry(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     const LibmcEntry& entry = kEntries[Index];
     const uint32_t args[6] = {getRegU32(ctx, 4), getRegU32(ctx, 5), getRegU32(ctx, 6),
                               getRegU32(ctx, 7), getRegU32(ctx, 8), getRegU32(ctx, 9)};
+    const std::string path = TakesPath(entry.name) ? " path=\"" + ReadGuestString(rdram, args[2]) + "\"" : "";
     entry.handler(rdram, ctx, runtime);
     if (g_trace_lines >= kTraceLineLimit) return;
     ++g_trace_lines;
@@ -279,6 +287,7 @@ void TracedEntry(uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
               << " a2=0x" << args[2] << " a3=0x" << args[3] << " t0=0x" << args[4] << std::dec
               << " -> v0=" << static_cast<int32_t>(getRegU32(ctx, 2));
     TraceOutputs(entry.name, rdram, args);
+    std::cout << path;
     std::cout << '\n';
 }
 

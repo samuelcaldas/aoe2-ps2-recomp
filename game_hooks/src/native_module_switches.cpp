@@ -29,8 +29,14 @@ NativeModuleSwitches NativeModuleSwitches::AllOff() {
     return NativeModuleSwitches({});
 }
 
-NativeModuleSwitches NativeModuleSwitches::Parse(std::istream& input) {
+NativeModuleSwitches NativeModuleSwitches::Defaults() {
     auto result = AllOff();
+    result.enabled_[ModuleIndex("memory_card")] = true;
+    return result;
+}
+
+NativeModuleSwitches NativeModuleSwitches::Parse(std::istream& input) {
+    auto result = Defaults();
     std::array<bool, kNativeModuleNames.size()> seen{};
     std::string line;
     std::size_t line_number = 0;

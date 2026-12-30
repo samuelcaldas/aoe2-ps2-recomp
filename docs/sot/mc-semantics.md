@@ -1,6 +1,6 @@
 # Memory Card Subsystem Semantics and Observed Parity
 
-This document records the current scaffolding and validation limits for KCET's memory card subsystem (`kt_mc_2`). The console has `memory_card=on` (read on 2026-12-30); the PC folder and the Switch package still have `memory_card=off`, with which the guest libmc calls reach the emulated IOP SIO2 service and its raw image at `mc0.ps2`. The alternative `memory_card=on` installs the project's native host-backed libmc overrides and stores files under `mc0/` and `mc1/`; it does not read or import a raw PS2 memory-card image. End-to-end save and load parity is not established. Preserve card data when changing backends.
+This document records the current scaffolding and validation limits for KCET's memory card subsystem (`kt_mc_2`). Saves are ordinary files in the host folders `mc0/` and `mc1/`: `memory_card=on` is the default, also without a `native_modules.ini`. `memory_card=off` sends the guest libmc calls to the emulated IOP SIO2 service and its raw image `mc0.ps2`; the game does not save that way today.
 
 ## Unverified Model and Storage Scaffolding
 
@@ -18,19 +18,29 @@ This document records the current scaffolding and validation limits for KCET's m
   - Directory listing (`GetDir`), file reads (`ReadFile`), writes (`WriteFile`), and deletions (`DeleteFile`).
 
 - **Switches and Game Overrides:**
-  - `memory_card=off` in the PC game folder and Switch package `native_modules.ini` leaves libmc calls on the IOP path. PS2Recomp attaches the raw image at `<MemoryCardRoot>.ps2`; for this game the expected path is `mc0.ps2` beside the `mc0/` directory. `memory_card=on` instead installs 17 host-backed libmc overrides over the `mc0/` and `mc1/` directories, and ignores the raw image. Missing switches default to off. Neither backend's installation alone establishes in-game save/load correctness.
+  - `memory_card=on` (the default) installs 17 host-backed libmc overrides over the `mc0/` and `mc1/` directories and ignores the raw image. `memory_card=off` leaves libmc calls on the IOP path; PS2Recomp attaches the raw image at `<MemoryCardRoot>.ps2`, here `mc0.ps2` beside the `mc0/` directory. All other switches default to off.
   - Overrides register via `PS2_REGISTER_GAME_OVERRIDE` in `kcet_mc_module.cpp`; changing the configuration requires restarting the game.
 
-## The save module needs the file service
+## Saving a player
 
-"Save > OK" loads an extra module from the disc by name through Sony's file library, which talks to the IOP
-FILEIO service. The runtime does not serve it, and the library retries the connection forever, so the game
-froze with both memory card settings available. `kcet_fileio_module.cpp` routes the five calls the game makes
-(open, close, read, write, seek) to the runtime's virtual file system. `tests/test_native_fileio.py` checks the
-routing. Saving in the running game still has to be verified with a build that contains this module.
+A player is saved from Player > Save; creating one does not write anything. Four things are needed, and each one
+stopped saving before 2026-12-30:
 
-With `memory_card=off` and a blank `mc0.ps2`, the game reports no memory card. A player also has to be saved
-from Player > Save; creating one does not write anything.
+1. "Save > OK" loads an extra module from the disc by name through Sony's file library, which talks to the IOP
+   FILEIO service. The runtime does not serve it and the library retries forever. `kcet_fileio_module.cpp` routes the
+   five calls the game makes (open, close, read, write, seek) to the runtime's virtual file system
+   (`tests/test_native_fileio.py`).
+2. The save carries a date. The runtime's CDVD server reports the clock in Japan time and BCD, as the console's clock
+   chip does; an all-zero date stops the game on an assertion in `libscf.c` (fork test "cdvdfsv reports the console
+   clock in Japan time").
+3. `sceMcGetDir` with a plain name returns that entry itself, not the folder's contents. Otherwise the game lists a
+   good save as "Damaged file".
+4. `sceMcOpen` with the create flag starts an empty file. Appending instead damages the save the second time
+   (3 and 4: `tests/cpp/native_host_mc_tests.cpp`).
+
+Verified on the PC on 2026-12-30: save a player, close the game, open it, load the player, save over it; file sizes
+stay the same. A save is a folder `BESLES-50282age2_sNN` with three files. Copying the `mc0/` folder is a backup.
+Not yet verified: the Switch, Android, and a match in progress. `AOE2_MC_TRACE=1` logs every call with its path.
 
 ## Observed Parity (2026-10-25)
 
