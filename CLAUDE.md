@@ -52,7 +52,7 @@ For the current Switch navigation and rendering limitations, see
 
 ## What this is & Project Philosophy
 
-Bootstrap foundation for a native static-recompilation port of _Age of Empires II: The Age of Kings_, PS2 PAL (`SLES-50282`, `AOK.ELF`, SHA-1 `f478e19f2059d52899b691483ef5c7522e30e17c`). Primary target: Nintendo Switch homebrew. Bring-up proceeds through desktop Linux x86-64 and ARM64 validation. Playable gameplay is not established. The desktop initialization probe loads the ELF and resolves its entry point without calling `run()`; separate game-runtime runs have executed guest code. The ELF also loads code overlays from disc at runtime (see `docs/desktop-runtime-probe.md` §7.1). Preserve the guarded generation pipeline without adding game-specific stubs. Build the full desktop probe only with `python3 tools/run_desktop_probe_build.py --jobs N` (memory-capped systemd scope, C locale).
+Bootstrap foundation for a native static-recompilation port of _Age of Empires II: The Age of Kings_, PS2 PAL (`SLES-50282`, `AOK.ELF`, SHA-1 `f478e19f2059d52899b691483ef5c7522e30e17c`). Primary target: Nintendo Switch homebrew. Bring-up proceeds through desktop Linux x86-64 and ARM64 validation. A Random Map match loads and renders on PC; sustained play and Switch speed are not established. The GS is drawn on the GPU by default (`PS2X_GS_BACKEND`, see `docs/specs/gs-gles-backend/`). The desktop initialization probe loads the ELF and resolves its entry point without calling `run()`; separate game-runtime runs have executed guest code. The ELF also loads code overlays from disc at runtime (see `docs/desktop-runtime-probe.md` §7.1). Preserve the guarded generation pipeline without adding game-specific stubs. Build the full desktop probe only with `python3 tools/run_desktop_probe_build.py --jobs N` (memory-capped systemd scope, C locale).
 
 ### 1. Why PS2 Recompilation instead of PC Decompilation?
 
@@ -97,6 +97,7 @@ python3 tools/import_owned_disc.py --iso /path/to/aoe2.iso  # legacy 7z import (
 python3 tools/resolve_kcet_hooks.py                # KCET hook addresses from ../aoe decomp -> ignored game/SLES-50282/kcet_hooks.ini
 python3 tools/docker_build.py --platform desktop|android|switch|pc [--jobs N] [--test] [--diagnostics]  # Release by default; Debug/diagnostics opt-in (docker-dev, default -j8)
 python3 tools/docker_build.py --platform switch [--experimental-expanded-viewport] [--experimental-native-graphics]  # opt-in graphics variants; both OFF by default
+tools/play_desktop.sh start|click X Y|key NAME|shot NAME|stop  # drive the PC game by hand on a private display; output in build/desktop-validation/play-*/
 python3 tools/classify_diagnostics.py --log build.log [--out report.json]
 ```
 

@@ -52,7 +52,6 @@ KcetHandlers host_handlers() {
     aoe2::game_hooks::RegisterMouseHandlers(handlers);
     aoe2::game_hooks::RegisterKeyboardHandlers(handlers);
     aoe2::game_hooks::RegisterNetworkHandlers(handlers);
-    aoe2::game_hooks::RegisterSoundHandlers(handlers);
     return handlers;
 }
 
@@ -83,8 +82,13 @@ KcetHookConfig load_config() {
     return aoe2::game_hooks::ParseKcetHookConfig(file);
 }
 
+// Older local configurations still list the sound replacements. They answered status 0 forever, so every wait
+// for a stream to start ran into its timeout (minutes of delay loop). The original driver now runs on the IOP.
+bool IsRetired(const std::string& name) { return name.starts_with("kcet.sound."); }
+
 void apply_replacements(PS2Runtime& runtime, const KcetHookConfig& config, const KcetHandlers& handlers) {
     for (const auto& [name, address] : config.replacements) {
+        if (IsRetired(name)) continue;
         const auto handler = handlers.find(name);
         if (handler == handlers.end()) throw std::invalid_argument("Unregistered KCET hook: " + name);
         if (!runtime.replaceFunction(address, handler->second))

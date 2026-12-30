@@ -25,7 +25,8 @@ handler does not model the sound service's state or play the requested stream.
 A separate Release run with the sound replacements removed remained on the
 loading screen at the end of its scripted menu attempt. That observation does
 not establish whether the original service would eventually complete, and is
-not a gameplay pass. A correct fix needs a verified sound-service state and
+not a gameplay pass. (Resolved 2026-12-30 by removing the replacements: the original service, running on the
+emulated IOP, reports status 4 while the stream plays.) A correct fix needs a verified sound-service state and
 completion path, or a semantics-preserving optimization of the bounded delay;
 do not treat a fabricated status or a skipped wait as a confirmed fix. The
 local screenshots, run log, and GDB captures are ignored artifacts.

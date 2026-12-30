@@ -19,12 +19,15 @@ seconds to drain. The GPU itself needs under 3 ms per frame.
 3. A presented frame is always the state at a guest vblank, never a half-drawn one, and the newest complete state is
    shown even when the guest produces faster than the host draws.
 4. Output matches the CPU rasterizer: exact for sprites, integer texturing, blending, alpha and destination tests;
-   within one filter step for bilinear sampling. Triangle edges follow GL's fill rule, so pixels on an edge shared by
-   two triangles are drawn once.
+   within one filter step per axis for bilinear sampling. Triangles are sampled at whole pixel coordinates like the
+   hardware does (both rasterizers were changed), and pixels on an edge shared by two triangles are drawn once.
 5. Primitives the shaders do not cover are drawn by the CPU rasterizer on the same memory, counted and reported.
-6. The renderer is selected at run time (`PS2X_GS_BACKEND` = `gles`, `cpu` or `null`), so one NRO can compare them on
+6. The renderer is selected at run time (`PS2X_GS_BACKEND` = `gles`, the default, `cpu` or `null`), so one NRO can compare them on
    hardware.
 7. A recording of the game's GS commands can be replayed and compared without the game.
+8. Depth tests run on the GPU against depth textures. The game clears depth every frame and never reads it as pixels.
+9. The guest is not slowed by the runtime's own bookkeeping: hardware clocks are serviced in batches, loops are
+   charged a realistic cycle count, and the sound driver's status is the real one, not a constant.
 
 ## Acceptance criteria
 
@@ -41,4 +44,4 @@ suspension, shutdown); a context without ES 3.
 
 ## Out of scope
 
-Depth-tested 3D on the GPU (the game is 2D), upscaling, deko3d, changes to the recompiled EE code.
+Upscaling, deko3d, changes to the recompiled EE code.
