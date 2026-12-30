@@ -2,6 +2,9 @@
 
 ## Status — 2026-10-21
 
+**Update, 2026-12-30:** two copies on one PC now play a match together; see the [LAN play spec](specs/lan-play/spec.md). The rest of
+this section describes 2026-10-21.
+
 **Multiplayer is not functional.** The shared network transport (`net/`, with
 its POSIX UDP backend in `platform/desktop`) carries a local advertisement
 codec and an expiring session directory (`net/.../lan_discovery`). Discovery

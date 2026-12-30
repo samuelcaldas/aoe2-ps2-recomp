@@ -1,6 +1,6 @@
 # Memory Card Subsystem Semantics and Observed Parity
 
-This document records the current scaffolding and validation limits for KCET's memory card subsystem (`kt_mc_2`). The active Switch configuration uses `memory_card=off`, so the guest libmc calls reach the emulated IOP SIO2 service and its raw image at `mc0.ps2`. The alternative `memory_card=on` installs the project's native host-backed libmc overrides and stores files under `mc0/` and `mc1/`; it does not read or import a raw PS2 memory-card image. End-to-end save and load parity is not established. Preserve card data when changing backends.
+This document records the current scaffolding and validation limits for KCET's memory card subsystem (`kt_mc_2`). The console has `memory_card=on` (read on 2026-12-30); the PC folder and the Switch package still have `memory_card=off`, with which the guest libmc calls reach the emulated IOP SIO2 service and its raw image at `mc0.ps2`. The alternative `memory_card=on` installs the project's native host-backed libmc overrides and stores files under `mc0/` and `mc1/`; it does not read or import a raw PS2 memory-card image. End-to-end save and load parity is not established. Preserve card data when changing backends.
 
 ## Unverified Model and Storage Scaffolding
 
@@ -18,7 +18,7 @@ This document records the current scaffolding and validation limits for KCET's m
   - Directory listing (`GetDir`), file reads (`ReadFile`), writes (`WriteFile`), and deletions (`DeleteFile`).
 
 - **Switches and Game Overrides:**
-  - `memory_card=off` in the active game, Switch package, emulator SD, and console SD `native_modules.ini` leaves libmc calls on the IOP path. PS2Recomp attaches the raw image at `<MemoryCardRoot>.ps2`; for this game the expected path is `mc0.ps2` beside the `mc0/` directory. `memory_card=on` instead installs 17 host-backed libmc overrides over the `mc0/` and `mc1/` directories, and ignores the raw image. Missing switches default to off. Neither backend's installation alone establishes in-game save/load correctness.
+  - `memory_card=off` in the PC game folder and Switch package `native_modules.ini` leaves libmc calls on the IOP path. PS2Recomp attaches the raw image at `<MemoryCardRoot>.ps2`; for this game the expected path is `mc0.ps2` beside the `mc0/` directory. `memory_card=on` instead installs 17 host-backed libmc overrides over the `mc0/` and `mc1/` directories, and ignores the raw image. Missing switches default to off. Neither backend's installation alone establishes in-game save/load correctness.
   - Overrides register via `PS2_REGISTER_GAME_OVERRIDE` in `kcet_mc_module.cpp`; changing the configuration requires restarting the game.
 
 ## The save module needs the file service
