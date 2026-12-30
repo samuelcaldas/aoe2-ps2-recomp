@@ -45,6 +45,10 @@ class TestCpuClockSetting(unittest.TestCase):
         for text in ("", "fast", "12x", "-1"):
             self.assertEqual(self.clock(text), 1785000000, text)
 
+    def test_the_setting_is_read_after_runtime_ini_is_loaded(self):
+        source = (SWITCH.parent / "common/src/game_main.cpp").read_text()
+        self.assertLess(source.index("runtime.loadELF("), source.index("AOE2_SWITCH_CPU_MHZ"))
+
 
 if __name__ == "__main__":
     unittest.main()

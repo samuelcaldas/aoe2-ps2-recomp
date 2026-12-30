@@ -56,7 +56,7 @@ and the game thread uses about 10% of one PC core.
 ## Results (Switch build in Ryujinx, 2026-12-30)
 
 Menus hold 50 new guest frames per second. A Random Map match loads and renders correctly with no copies and no CPU
-primitives, at 5-15 new frames per second. That figure is not a prediction for the console: the emulator runs the GPU
+primitives, at 19 new frames per second on average over 60 s (11-24), with the guest at its full 50 vblanks. That figure is not a prediction for the console: the emulator runs the GPU
 in software and translates the game thread, which was its bottleneck. **No version of this has run on a Switch.**
 
 At 472 million instructions per second the game thread needs roughly half of a Cortex-A57 core at 1020 MHz if it

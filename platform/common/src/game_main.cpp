@@ -85,6 +85,10 @@ void require_supported_presentation() {
     LogSink::DebugOut("[aoe2-switch] PS2Runtime ELF loaded\n", 36);
 #endif
     // ELF loading makes runtime.ini settings available.
+#if defined(__SWITCH__)
+    aoe2::platform::switch_env::CpuClock::Instance().Hold(
+        aoe2::platform::switch_env::CpuClockFromSetting(RuntimeSettings::Get("AOE2_SWITCH_CPU_MHZ")));
+#endif
     require_supported_presentation();
     if (RuntimeSettings::Get("AOE2_GPU_UI") == "1") {
 #if !defined(AOE2_EXPERIMENTAL_NATIVE_GRAPHICS) || !defined(AOE2_HAS_GLES)
@@ -149,10 +153,6 @@ int main(int count, char* arguments[]) {
         std::cerr << "[switch-storage] mc0=" << paths.mcRoot.string()
                   << " mc1=sdmc:/switch/aoe2/mc1\n";
     }
-#endif
-#if defined(__SWITCH__)
-    aoe2::platform::switch_env::CpuClock::Instance().Hold(
-        aoe2::platform::switch_env::CpuClockFromSetting(RuntimeSettings::Get("AOE2_SWITCH_CPU_MHZ")));
 #endif
     try {
         run_game(aoe2::platform::game_path(count, arguments), aoe2::platform::disc_image_path(count, arguments));

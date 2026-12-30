@@ -36,6 +36,17 @@ PROGRESSING_LOG = "".join(
 )
 
 
+class TestEmulatorSettings(unittest.TestCase):
+    def test_the_cpu_clock_is_never_requested_from_the_emulator(self):
+        self.assertIn("AOE2_SWITCH_CPU_MHZ=0", validation.runtime_settings_commands((), "/sd")[0])
+        self.assertIn("AOE2_LOG_FPS=1", validation.runtime_settings_commands(("AOE2_LOG_FPS=1",), "/sd")[0])
+
+    def test_an_explicit_clock_wins(self):
+        command = validation.runtime_settings_commands(("AOE2_SWITCH_CPU_MHZ=1224",), "/sd")[0]
+        self.assertIn("AOE2_SWITCH_CPU_MHZ=1224", command)
+        self.assertNotIn("AOE2_SWITCH_CPU_MHZ=0", command)
+
+
 class TestSwitchValidationScript(unittest.TestCase):
     def setUp(self):
         self.script = validation.emulator_script(run_seconds=45)

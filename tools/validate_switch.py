@@ -163,8 +163,8 @@ def ryujinx_config_setup(
 def runtime_settings_commands(settings: tuple, sdcard_dir: str) -> list[str]:
     """Write runtime.ini next to the ELF on the SD card (the guest cannot read host environment variables)."""
     path = f"{sdcard_dir}/runtime.ini"
-    if not settings:
-        return [f"rm -f {path}"]
+    if not any(setting.startswith("AOE2_SWITCH_CPU_MHZ=") for setting in settings):
+        settings = (*settings, "AOE2_SWITCH_CPU_MHZ=0")  # Ryujinx aborts the game on the clock service
     lines = "\\n".join(settings)
     return [f"printf '%b\\n' '{lines}' > {path}"]
 

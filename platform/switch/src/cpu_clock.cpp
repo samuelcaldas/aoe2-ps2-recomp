@@ -36,18 +36,7 @@ namespace {
 
 AppletHookCookie g_hook;
 
-// clkrst replaced pcv for applications in 8.0.0.
 Result set_cpu_clock(uint32_t hz, uint32_t& actual) {
-    if (hosversionBefore(8, 0, 0)) {
-        Result result = pcvInitialize();
-        if (R_FAILED(result)) {
-            return result;
-        }
-        result = pcvSetClockRate(PcvModule_CpuBus, hz);
-        pcvGetClockRate(PcvModule_CpuBus, &actual);
-        pcvExit();
-        return result;
-    }
     Result result = clkrstInitialize();
     if (R_FAILED(result)) {
         return result;
@@ -64,6 +53,12 @@ Result set_cpu_clock(uint32_t hz, uint32_t& actual) {
 }
 
 void request(uint32_t hz) {
+    // clkrst exists since 8.0.0. Older versions, and emulators without firmware, keep the system's clock:
+    // emulators abort the game on services they do not implement.
+    if (hosversionBefore(8, 0, 0)) {
+        std::cerr << "[aoe2-switch] CPU clock left to the system: no clkrst service" << std::endl;
+        return;
+    }
     uint32_t actual = 0;
     const Result result = set_cpu_clock(hz, actual);
     std::cerr << "[aoe2-switch] CPU clock request=" << hz / 1'000'000u << " MHz actual=" << actual / 1'000'000u
