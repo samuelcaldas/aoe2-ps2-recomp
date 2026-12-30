@@ -1,5 +1,7 @@
 # Implementation Plan: Native Expanded Viewport Implementation
 
+> Superseded on 2026-12-30 by the [widescreen map plan](../specs/widescreen-map/plan.md). Kept for its findings.
+
 ## Context
 
 The objective is to implement native map viewport expansion for *Age of Empires II: The Age of Kings* (PS2 PAL `SLES-50282`). Rather than naively scaling or letterboxing the original 640×262 playfield, the game engine will software-rasterize a larger visible area of terrain and world objects at a 1:1 pixel scale (1280×534 for 720p handheld Switch and 1920×708 for 1080p desktop/docked Switch) while anchoring legacy HUD bands (resource bar top, command bar bottom) to screen borders.

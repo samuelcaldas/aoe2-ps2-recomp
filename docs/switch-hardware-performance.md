@@ -30,7 +30,7 @@ A thread de apresentação saturava com o prédio selecionado. O custo acompanha
 
 ### Segunda medição, com as texturas atualizadas por um anel
 
-No mesmo dia, em modo portátil e com o mesmo clock, com 150 s sem comandos nem capturas de tela. NRO com SHA-256 `0ca399bf…7139`, log `aoe2-1798660456-0.log`, outra partida de Random Map, câmera parada sobre a cidade.
+No mesmo dia, em modo portátil e com o mesmo clock, com 150 s sem capturas de tela (só o analógico foi movido). NRO com SHA-256 `0ca399bf…7139`, log `aoe2-1798660456-0.log`, outra partida de Random Map, câmera parada sobre a cidade.
 
 | Trecho | Segundos | Quadros novos/s: média | Mínimo | `step_ms` médio | `uploads`/s |
 | --- | ---: | ---: | ---: | ---: | ---: |
