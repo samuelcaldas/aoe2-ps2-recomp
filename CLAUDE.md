@@ -98,6 +98,8 @@ python3 tools/resolve_kcet_hooks.py                # KCET hook addresses from ..
 python3 tools/docker_build.py --platform desktop|android|switch|pc [--jobs N] [--test] [--diagnostics]  # Release by default; Debug/diagnostics opt-in (docker-dev, default -j8)
 python3 tools/docker_build.py --platform switch [--experimental-expanded-viewport] [--experimental-native-graphics]  # opt-in graphics variants; both OFF by default
 tools/play_desktop.sh start|click X Y|key NAME|shot NAME|stop  # drive the PC game by hand on a private display; output in build/desktop-validation/play-*/
+python3 tools/regenerate_code.py [--check]  # rerun PS2Recomp on the existing function maps (no Ghidra) after a generator change; copies only changed files
+python3 tools/check_tls_alignment.py <elf>  # Switch link guard: libnx misplaces thread-locals aligned above 16 bytes
 python3 tools/classify_diagnostics.py --log build.log [--out report.json]
 ```
 

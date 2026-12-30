@@ -2,6 +2,21 @@
 
 [Índice da documentação](README.md) · [Arquitetura do Switch](switch-target-architecture.md) · [Plano de renderização](plans/gs-independent-rendering.md)
 
+## Estado em 30 de dezembro de 2026
+
+As capturas abaixo são anteriores ao renderizador na GPU e servem de referência para comparar: o rasterizador por software limitava o console a menos de 9 quadros novos por segundo. O renderizador atual, as medições no PC e no emulador e o que falta estão em [specs/gs-gles-backend/plan.md](specs/gs-gles-backend/plan.md). **Ainda não há medição desta versão no console.**
+
+Para medir, use `AOE2_LOG_FPS=1` em `runtime.ini` e leia as linhas `[gs-gles]` do log em `sdmc:/switch/aoe2/logs`:
+
+| Campo | Esperado |
+| --- | --- |
+| `flips` | Quadros novos do jogo por segundo. A meta é 25 ou mais por 60 s em partida. |
+| `copies`, `readback`, `cpu_prims` | Próximos de zero. |
+| `vblank` | 50. Abaixo disso, a CPU ou a GPU não acompanha. |
+| `[aoe2-switch] CPU clock ... actual=` | 1785 MHz e `rc=0x0`. |
+
+Chaves de diagnóstico: `AOE2_SWITCH_CPU_MHZ` (0 mantém o clock do sistema), `PS2X_SWITCH_GLES=1`, `PS2X_GS_GLES_BARRIER=0` e `PS2X_GS_BACKEND=cpu`.
+
 ## Captura de 2 de dezembro de 2026
 
 O registro principal, `aoe2-1796226482-0.log`, tem 305.706 bytes e SHA-256 `4c058c7971ed384fa3e3d6d6c012a92478666e3b0d39eb2276badda8d4707684`. O horário codificado no nome corresponde a 12:48:02 UTC−03. A cópia via MTP foi verificada byte a byte. O arquivo e os três registros anteriores estão no diretório local ignorado `build/switch-menu-perf/console-logs-20261202-172351/`.
