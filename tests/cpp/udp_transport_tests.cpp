@@ -1,5 +1,7 @@
 #include <aoe2/platform/desktop/udp_transport.hpp>
 
+#include <sys/resource.h>
+
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -19,11 +21,29 @@ std::optional<net::Datagram> Poll(net::INetworkTransport& transport) {
     }
     return std::nullopt;
 }
+
+// A phone app without network permission is refused every socket. The game must go on offline.
+void CheckRefusedSocket(platform::UdpTransportFactory& factory) {
+    rlimit original{};
+    Check(getrlimit(RLIMIT_NOFILE, &original) == 0, "read descriptor limit");
+    rlimit none = original;
+    none.rlim_cur = 0;
+    Check(setrlimit(RLIMIT_NOFILE, &none) == 0, "refuse new descriptors");
+    std::unique_ptr<net::INetworkTransport> offline;
+    try { offline = factory.Create(); } catch (const std::exception&) {}
+    Check(setrlimit(RLIMIT_NOFILE, &original) == 0, "restore descriptor limit");
+    Check(offline != nullptr, "a refused socket gives an offline transport");
+    const uint8_t byte = 1;
+    Check(!offline->Bind(47312), "offline bind fails");
+    Check(!offline->SendTo(net::Endpoint{0x7F000001u, 47312}, &byte, 1), "offline send fails");
+    Check(!offline->TryReceive(), "offline receive is empty");
+}
 }
 
 int main() {
     constexpr uint32_t kLoopback = 0x7F000001u;
     platform::UdpTransportFactory factory(kLoopback);
+    CheckRefusedSocket(factory);
     auto receiver = factory.Create();
     auto sender = factory.Create();
     Check(receiver->TryReceive() == std::nullopt, "non-blocking receive with no data");

@@ -12,6 +12,8 @@ uint16_t InstanceFromEnvironment();
 
 // Non-blocking IPv4 UDP sockets. With a loopback local address, broadcast is
 // delivered to 127.0.0.1 so two processes on one host can discover each other.
+// When the system refuses the socket (an Android app without network permission), Create logs it and
+// returns a transport whose binds fail, so the game goes on offline.
 class UdpTransportFactory : public aoe2::net::ITransportFactory {
 public:
     explicit UdpTransportFactory(uint32_t local_ipv4) : local_ipv4_(local_ipv4) {}

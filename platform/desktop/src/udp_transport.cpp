@@ -1,5 +1,7 @@
 #include <aoe2/platform/desktop/udp_transport.hpp>
 
+#include <aoe2/net/null_transport.hpp>
+
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -10,6 +12,8 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
+#include <cstring>
+#include <iostream>
 #include <stdexcept>
 #include <string>
 
@@ -30,9 +34,7 @@ sockaddr_in AddressOf(uint32_t ipv4, uint16_t port) {
 
 class UdpTransport : public aoe2::net::INetworkTransport {
 public:
-    explicit UdpTransport(uint32_t local_ipv4) : local_ipv4_(local_ipv4) {
-        descriptor_ = ::socket(AF_INET, SOCK_DGRAM, 0);
-        if (descriptor_ < 0) throw std::runtime_error("cannot create UDP socket");
+    UdpTransport(int descriptor, uint32_t local_ipv4) : descriptor_(descriptor), local_ipv4_(local_ipv4) {
         const int enabled = 1;
         ::setsockopt(descriptor_, SOL_SOCKET, SO_BROADCAST, &enabled, sizeof(enabled));
         ::fcntl(descriptor_, F_SETFL, ::fcntl(descriptor_, F_GETFL, 0) | O_NONBLOCK);
@@ -68,7 +70,7 @@ private:
         return ipv4 == aoe2::net::kBroadcastIpv4 && loopback_host ? kLoopbackIpv4 : ipv4;
     }
 
-    int descriptor_{-1};
+    int descriptor_;
     uint32_t local_ipv4_;
 };
 
@@ -113,7 +115,10 @@ uint16_t InstanceFromEnvironment() {
 }
 
 std::unique_ptr<aoe2::net::INetworkTransport> UdpTransportFactory::Create() {
-    return std::make_unique<UdpTransport>(local_ipv4_);
+    const int descriptor = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (descriptor >= 0) return std::make_unique<UdpTransport>(descriptor, local_ipv4_);
+    std::cerr << "[net] cannot create UDP socket (" << std::strerror(errno) << "); playing offline\n";
+    return aoe2::net::NullTransportFactory().Create();
 }
 
 } // namespace aoe2::platform
