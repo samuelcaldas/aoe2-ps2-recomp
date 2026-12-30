@@ -35,8 +35,9 @@ No mesmo dia, em modo portátil e com o mesmo clock, com 150 s sem capturas de t
 | Trecho | Segundos | Quadros novos/s: média | Mínimo | `step_ms` médio | `uploads`/s |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Partida, prédio selecionado | 158 | 50,0 | 48,0 | 7,7 | cerca de 2.550 |
+| Regicide, 12 unidades, prédio selecionado, rolando o mapa | 132 | 49,9 | 47,9 | 5,7 | 246 a 3.497 |
 
-`slow_updates` ficou em 0. Isso cumpre o critério de pelo menos 25 quadros novos por segundo durante 60 s nesse cenário. Ainda sem medição no console: partida longa, exércitos grandes, rolagem com prédio selecionado e modo dock.
+`slow_updates` ficou em 0. Isso cumpre o critério de pelo menos 25 quadros novos por segundo durante 60 s nesses cenários. A linha de Regicide vem de outra sessão da mesma build (log `aoe2-1798661777-0.log`), sem capturas durante a rolagem. Ainda sem medição no console: partida longa, exércitos grandes e modo dock.
 
 Defeito visual em aberto: ao rolar o mapa sobre área inexplorada, a última coluna de pixels à direita guarda restos da imagem anterior, e pontos brancos ficam na borda do minimapa. Falta comparar com o rasterizador da CPU na mesma cena para saber se é o próprio jogo que não redesenha esses pixels.
 
