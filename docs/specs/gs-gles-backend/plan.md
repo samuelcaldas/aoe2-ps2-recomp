@@ -55,33 +55,54 @@ Costs outside the renderer that the same runs exposed:
   what an earlier packet had left there and every packet went out one step late. The icon atlas shares its load buffer
   with the next picture, so it was sent after being replaced: panel, minimap and building icons were noise.
 
-Measured on PC with the software GL driver, 2026-12-30, at the start of a Random Map match (Dark Age, few units):
+- The game builds its DMA packets in the scratchpad, and each of those stores took six calls and a mutex. The IOP
+  scheduler followed a `std::map` over 100,000 times a second. Both are direct now.
+
+Measured on PC with the software GL driver, 2026-12-30, Random Map against the computer, final code:
 
 | Run | New guest frames per second | Longest stretch at 25 or more |
 | --- | --- | --- |
-| 71 s, selecting a building and scrolling, before the memory FIFO fix | 30.6 on average, 26.9 at worst | 71 s |
-| 79 s, training a villager, selecting and scrolling, final code | 32.4 on average, 22.6 at worst | 56 s |
+| 86 s, training, selecting and scrolling without pause | 32.5 on average, 28.2 at worst | 86 s (all of it) |
+| 9 min, up to minute 17 of the match, no input | 30.6 on average, 17.9 at worst | 341 s |
 
-The slow second in the final run is one 200 ms GPU step; the software driver is the suspect, not confirmed. There were
-no readbacks and no CPU primitives. The game thread runs 420 million instructions per second when idle, 550-580 million
-with a building selected: 8-12% of one PC core. Late-game armies were not measured.
+The software GPU shares the CPU with everything else, so any compilation on the host shows up as slow frames. There
+were no readbacks and no CPU primitives.
+
+| Game thread, million instructions per second | Before | Final |
+| --- | ---: | ---: |
+| Start of a match, nothing selected | 420 | 330 |
+| Building selected | 550 | 465 |
+| After 13-18 minutes against the computer | 610-730 | 415 |
+
+The late-match rows come from different random maps. Large battles were not measured.
 
 ## Results (Switch build in Ryujinx, 2026-12-30)
 
-Menus hold 50 new guest frames per second. A Random Map match loads and renders correctly with no copies and no CPU
-primitives, at 19 new frames per second on average over 60 s with nothing
-selected and 14 with a building selected, with the guest at its full 50 vblanks. That figure is not a prediction for the console: the emulator runs the GPU
-in software and translates the game thread, which was its bottleneck. **No version of this has run on a Switch.**
+Menus hold 50 new guest frames per second. A Random Map match loads and renders correctly, HUD icons included, with no
+copies, readbacks or CPU primitives, and the guest keeps its 50 vblanks. New frames per second over 60 s, on average:
 
-At 580 million instructions per second the game thread needs roughly 60% of a Cortex-A57 core at 1020 MHz if it
-sustains one instruction per cycle. Cache misses can change that, so the game also asks for 1785 MHz
-(`AOE2_SWITCH_CPU_MHZ`).
+| Build | Nothing selected | Building selected |
+| --- | ---: | ---: |
+| Before the scratchpad and IOP changes | 19 | 14 |
+| Final | 15 | 11 |
+
+Each run had its own random map, so the difference between builds is not a trend, but the lighter game thread brought no
+gain here either. With a building selected the emulated GL is the limit: 61 ms per presented frame for about 120 draws
+and 70 texture uploads, against 10 ms or less on PC. With nothing selected it presents 42 times a second, more than the
+game produces, which points to the translated game thread. The emulator runs the GPU in software, so none of this
+predicts the console. **No version of this has run on a Switch, and the target of 25 is only met on PC.**
+
+At 465 million instructions per second the game thread needs roughly half of a Cortex-A57 core at 1020 MHz if it
+sustains one instruction per cycle. That is an estimate from x86 counts; cache misses can change it, so the game also
+asks for 1785 MHz (`AOE2_SWITCH_CPU_MHZ`), a request that has never been exercised either.
 
 ## Not done
 
 - The terrain is still composed by the game's own code on the CPU and uploaded as one indexed texture per frame.
-  Units, buildings, trees, HUD and text are GPU draws. The span blitter takes under 1% of the game thread.
-  Only its display is GPU work, so the rule that the map be rasterized on the GPU is not met.
+  Units, buildings, trees, HUD and text are GPU draws. Only the terrain's display is GPU work, so the rule that the map
+  be rasterized on the GPU is not met. The span blitter takes about 1% of the game thread when still and 4.5% while
+  scrolling (some 2% of a Switch core), which is the most that moving it could save. `AOE2_MAP_GPU` cannot be connected
+  as it is: in the `legacy` layout it captures nothing, because it reads the pointer to the row table as the table.
 - `composePresentationFrame` is not called on this path.
 
 ## Measuring
