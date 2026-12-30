@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generated_at": "2026-12-30T15:01:21.397038+00:00",
+  "generated_at": "2026-12-30T17:06:31.501254+00:00",
   "dependencies": {
     "PS2Recomp": {
       "url": "https://github.com/samuelcaldas/PS2Recomp.git",
-      "commit_sha": "906019ee98b4e2a5fe1cc7010562cc1bfb8774b1",
+      "commit_sha": "47e87f5c9ca79798bf42e112e8874883700fcf4b",
       "license": "GPL-3.0",
       "intended_phase": "Desktop recompilation proof of concept",
       "notes": "Static recompiler for MIPS R5900/VU with native AoE2 runtime patches incorporated.",
