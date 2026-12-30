@@ -390,22 +390,6 @@ void GlesUiRenderer::teardown() {
     resources_.scratch = {};
     pipeline_ = {};
 }
-#else
-bool GlesUiRenderer::initialize() { return false; }
-bool GlesUiRenderer::render(const UiDrawList&) { return false; }
-bool GlesUiRenderer::read_rgba(UiKey, std::span<UiColor>) const { return false; }
-void GlesUiRenderer::teardown() {}
-#endif
-
-uint32_t GlesUiRenderer::target_texture(UiKey key) const {
-    const auto found = resources_.surfaces.find(key);
-    if (found == resources_.surfaces.end() || found->second.format != UiFormat::RenderTarget) return 0;
-    return found->second.texture;
-}
-
-} // namespace aoe2::renderer
-
-namespace aoe2::renderer {
 
 std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display(
         const UiDrawList& list, std::optional<UiKey> output) {
@@ -425,6 +409,21 @@ std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display
     const auto texture = target_texture(*output);
     if (!texture) return std::nullopt;
     return DisplayTexture{texture, surface.width, surface.height};
+}
+#else
+std::optional<GlesUiRenderer::DisplayTexture> GlesUiRenderer::render_for_display(const UiDrawList&, std::optional<UiKey>) {
+    return std::nullopt;
+}
+bool GlesUiRenderer::initialize() { return false; }
+bool GlesUiRenderer::render(const UiDrawList&) { return false; }
+bool GlesUiRenderer::read_rgba(UiKey, std::span<UiColor>) const { return false; }
+void GlesUiRenderer::teardown() {}
+#endif
+
+uint32_t GlesUiRenderer::target_texture(UiKey key) const {
+    const auto found = resources_.surfaces.find(key);
+    if (found == resources_.surfaces.end() || found->second.format != UiFormat::RenderTarget) return 0;
+    return found->second.texture;
 }
 
 } // namespace aoe2::renderer

@@ -82,7 +82,8 @@ android {
         cmake {
             path '../../../CMakeLists.txt'
             version '3.22.1'
-            buildStagingDirectory cxxStagingDir
+            // The real path: build/ may be a link, and relative paths written from the link do not resolve.
+            buildStagingDirectory file(cxxStagingDir).canonicalFile
         }
     }
 
