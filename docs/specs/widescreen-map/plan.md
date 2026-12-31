@@ -30,6 +30,16 @@ fits, so `zoom=far` needs another path to the GPU.
    2. The panel at 912×448: terrain, units and fog are right everywhere, arena canaries intact.
    3. Picking with the panel 136 pixels left of the frame. If the game rejects a negative origin, keep it at 0 and
       translate in the drawing and pointer hooks.
+
+   Found while reading the code (2026-12-30), before any run:
+   - `tools/docker_build.py` allows `--experimental-expanded-viewport` on the Switch only. Allow it on the desktop first.
+     The switch changes only the sources of `aoe2_game`, not the generated library.
+   - `relocation` always uses 640×262 (`Prepare` in `map_view_module.cpp`). Step 1.2 needs a size setting for it.
+   - In `relocation` the frame compositor gets no `native` snapshot, so the GS frame is shown unchanged. That is what
+     step 1.1 needs.
+   - `HandleDrawListAddYHook` maps 448 lines onto the rows meant for 262, so units on neighbouring rows can swap their
+     drawing order. Expect this in step 1.2; it is fixed in task 3 and is not a reason to stop.
+   - The map width must be a multiple of 16. 912 is.
 2. Fork: wide layer and presentation on PC and Switch, tests in `gs_gles_tests.cpp` first.
 3. Port: mode `wide`, layout by proportions, draw-order table moved to the arena, pointer routing, cursor over the sides.
 4. Console acceptance. If it is too slow, stop drawing what the panels hide first; then ask the owner about terrain on
