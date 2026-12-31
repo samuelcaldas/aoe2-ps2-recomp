@@ -39,6 +39,8 @@ void read_logcat() {
     if (length && line[length - 1] == '\n')
       line[length - 1] = '\0';
     __android_log_write(ANDROID_LOG_INFO, "ps2x", line);
+    LogSink::Instance().Push(line);
+    LogSink::Instance().Flush();
   }
   fclose(reader);
 }

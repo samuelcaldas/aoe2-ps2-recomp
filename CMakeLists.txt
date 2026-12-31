@@ -321,6 +321,10 @@ add_executable(aoe2_lan_discovery_tests tests/cpp/lan_discovery_tests.cpp)
 target_link_libraries(aoe2_lan_discovery_tests PRIVATE aoe2_interfaces)
 add_test(NAME lan_discovery COMMAND aoe2_lan_discovery_tests)
 
+add_executable(aoe2_startup_check_tests tests/cpp/startup_check_tests.cpp platform/common/src/startup_check.cpp)
+target_include_directories(aoe2_startup_check_tests PRIVATE platform/common/src)
+add_test(NAME startup_check COMMAND aoe2_startup_check_tests)
+
 # POSIX UDP backend for the i.LINK socket model (not available on Switch)
 if(UNIX AND NOT NINTENDO_SWITCH)
     add_library(aoe2_udp_transport STATIC platform/desktop/src/udp_transport.cpp)

@@ -116,7 +116,8 @@ endif()
 set(AOE2_GAME_RUNNER_SOURCES
     platform/common/src/game_main.cpp
     platform/common/src/game_entry.cpp
-    platform/common/src/game_logging.cpp)
+    platform/common/src/game_logging.cpp
+    platform/common/src/startup_check.cpp)
 if(AOE2_BUILD_DECI2_RUNTIME_TESTS OR AOE2_BUILD_DESKTOP_PROBE)
     add_executable(aoe2_overlay_dispatch_tests tests/cpp/overlay_dispatch_tests.cpp
         "${PS2X_DIR}/ps2xTest/src/test_function_table.cpp")

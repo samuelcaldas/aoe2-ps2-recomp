@@ -7,6 +7,8 @@ extern "C" void switch_early_terminate(void) noexcept;
 #endif
 // Runner behavior adapted from the pinned PS2Recomp runner (GPL-3.0).
 #include "game_entry.hpp"
+#include "startup_check.hpp"
+#include "runtime/host_error_screen.h"
 #include <aoe2/runtime/deci2_runtime_session.hpp>
 #if defined(AOE2_EXPERIMENTAL_MAP_VIEW)
 #include <aoe2/game_hooks/map_view_session.hpp>
@@ -53,11 +55,28 @@ void require_supported_presentation() {
     throw std::runtime_error(reason);
 }
 
+// Only where a player has no terminal: a missing file would otherwise just close the app.
+void stop_on_startup_problem(const std::filesystem::path& elf) {
+#if !defined(__SWITCH__)
+    if (!HostErrorScreen::Enabled()) return;
+    const std::string problem = aoe2::platform::FindStartupProblem(elf);
+    if (problem.empty()) return;
+    InitWindow(1280, 720, "Age of Empires II");
+    std::cerr << "[main] cannot start: " << problem << '\n';
+    HostErrorScreen::Show(problem);
+    CloseWindow();
+    throw std::runtime_error(problem);
+#else
+    (void)elf;
+#endif
+}
+
 [[noreturn]] void run_game(const std::filesystem::path& path, const std::filesystem::path& disc_image) {
 #if defined(__SWITCH__)
     LogSink::DebugOut("[aoe2-switch] run_game START\n", 29);
     log_memory_use("run_game START");
 #endif
+    stop_on_startup_problem(path);
     require_supported_presentation();
     PS2Runtime runtime;
 #if defined(__SWITCH__)
@@ -123,7 +142,7 @@ void require_supported_presentation() {
 #ifdef _DEBUG
     ps2_log::print_saved_location();
 #endif
-    aoe2::platform::finish_game_process(0);
+    aoe2::platform::finish_game_process(HostErrorScreen::Reason().empty() ? 0 : 1);
 }
 }
 
@@ -153,6 +172,11 @@ int main(int count, char* arguments[]) {
         std::cerr << "[switch-storage] mc0=" << paths.mcRoot.string()
                   << " mc1=sdmc:/switch/aoe2/mc1\n";
     }
+#endif
+#if defined(__ANDROID__)
+    // The game folder is readable over USB; Android's own log is not kept for long.
+    if (!LogSink::Instance().EnableHistory(aoe2::platform::game_path(count, arguments).parent_path() / "logs"))
+        std::cerr << "[main] could not open session log\n";
 #endif
     try {
         run_game(aoe2::platform::game_path(count, arguments), aoe2::platform::disc_image_path(count, arguments));

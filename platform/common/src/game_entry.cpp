@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace aoe2::platform {
 std::filesystem::path game_path(int count, char* arguments[]) {
@@ -59,6 +61,10 @@ std::string game_window_title(const std::filesystem::path& path) {
     // The upstream runner avoids runtime/static destructors after the EE stops.
     std::cout.flush();
     std::cerr.flush();
+#if defined(__ANDROID__)
+    // The log reader is another thread; without a pause the last lines, the important ones, are lost.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+#endif
     std::_Exit(status);
 }
 }
