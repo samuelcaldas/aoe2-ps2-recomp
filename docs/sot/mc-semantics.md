@@ -23,7 +23,7 @@ This document records the current scaffolding and validation limits for KCET's m
 
 ## Saving a player
 
-A player is saved from Player > Save; creating one does not write anything. Four things are needed, and each one
+A player is saved from Player > Save; creating one does not write anything. Five things are needed, and each one
 stopped saving before 2026-12-30:
 
 1. "Save > OK" loads an extra module from the disc by name through Sony's file library, which talks to the IOP
@@ -37,10 +37,15 @@ stopped saving before 2026-12-30:
    good save as "Damaged file".
 4. `sceMcOpen` with the create flag starts an empty file. Appending instead damages the save the second time
    (3 and 4: `tests/cpp/native_host_mc_tests.cpp`).
+5. The memory card menu of a match is an overlay that writes over its own file header after loading. The runtime
+   remembers the last overlay seen in a region instead of trusting the header on every call (fork test "an overlay stays
+   callable after it overwrites its own header").
 
-Verified on the PC on 2026-12-30: save a player, close the game, open it, load the player, save over it; file sizes
-stay the same. A save is a folder `BESLES-50282age2_sNN` with three files. Copying the `mc0/` folder is a backup.
-Not yet verified: the Switch, Android, and a match in progress. `AOE2_MC_TRACE=1` logs every call with its path.
+Verified on the PC on 2026-12-30: save a player, close the game, open it, load the player, save over it; the same with
+a match in progress (Menu > memory card, and Single Player > Saved Game); a second player beside the first. File sizes
+stay the same after saving over. A player is a folder `BESLES-50282age2_sNN`, a match `BESLES-50282age2_gNN`, with three
+files each. Copying the `mc0/` folder is a backup. Not yet verified: the Switch and Android.
+`AOE2_MC_TRACE=1` logs every call with its path.
 
 ## Observed Parity (2026-10-25)
 
